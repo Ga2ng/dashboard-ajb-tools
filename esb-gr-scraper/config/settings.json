@@ -1,0 +1,32 @@
+{
+  "batchSize": 150,
+  "pageTimeoutMs": 45000,
+  "queuePollIntervalMs": 3000,
+  "queueTimeoutMs": 120000,
+  "selectors": {
+    "periodInput": "#popaymentreport-reportdate",
+    "showReportButton": "#showReport",
+    "exportButtons": [
+      "#exportExcel",
+      "#btnExport",
+      "#exportReport",
+      "button[name*='export' i]",
+      "a[id*='export' i]",
+      "button[id*='export' i]",
+      "button:has(i.fa-file-excel-o)",
+      "a:has(i.fa-file-excel-o)",
+      "button:has(i.glyphicon-export)",
+      "a:has(i.glyphicon-export)",
+      "button:has-text('Export')",
+      "a:has-text('Export')",
+      "button:has-text('Download Excel')",
+      "a:has-text('Download Excel')"
+    ],
+    "queueToggle": "#toggle-report-queue",
+    "queueDownloadBtn": "a.report-queue-download-btn",
+    "loginIndicators": [
+      "input[type='password']",
+      "form[action*='login']"
+    ]
+  }
+}

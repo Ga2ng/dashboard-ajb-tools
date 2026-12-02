@@ -1,0 +1,19 @@
+{
+  "name": "gr-monitoring-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Google Apps Script receiver and online GR monitoring dashboard managed via Clasp",
+  "scripts": {
+    "push": "node scripts/push.js",
+    "pull": "clasp pull",
+    "status": "clasp status",
+    "open": "clasp open-script",
+    "deploy": "clasp deploy",
+    "deployments": "clasp deployments",
+    "login": "clasp login"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3.4.1"
+  }
+}
+

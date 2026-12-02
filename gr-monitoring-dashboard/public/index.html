@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>ESB PO - GR Monitoring Dashboard</title>
+  <?!= includeHtml('public/style', 'style'); ?>
+</head>
+<body>
+  <div id="topBarLoader" class="top-loader hidden"></div>
+
+  <header class="header">
+    <div>
+      <h1>ESB Purchase Order (PO) &rarr; Goods Receipt (GR) Monitoring</h1>
+      <p class="sub">Database: <strong id="sheetName">Memuat...</strong> &bull; Monitoring PO Belum di-GR (Read-Only)</p>
+    </div>
+    <div class="sync-pill">
+      <span>Update Terakhir: <strong id="lastSyncAt">-</strong></span>
+      <span id="lastSyncBadge" class="badge">-</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Filter Bar -->
+    <section class="card filter-bar">
+      <div class="filter-group">
+        <label>Mode Periode PO</label>
+        <select id="filterMode">
+          <option value="monthly">Bulanan (Monthly)</option>
+          <option value="custom">Rentang Tanggal (Custom)</option>
+        </select>
+      </div>
+
+      <div id="monthlyInputs" class="filter-inline">
+        <div class="filter-group">
+          <label>Bulan</label>
+          <select id="filterMonth"></select>
+        </div>
+        <div class="filter-group">
+          <label>Tahun</label>
+          <select id="filterYear"></select>
+        </div>
+      </div>
+
+      <div id="customInputs" class="filter-inline hidden">
+        <div class="filter-group">
+          <label>Dari Tanggal</label>
+          <input type="date" id="customStart" />
+        </div>
+        <div class="filter-group">
+          <label>Sampai Tanggal</label>
+          <input type="date" id="customEnd" />
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <label>Status GR</label>
+        <select id="filterStatus">
+          <option value="ALL">Semua Status</option>
+          <option value="BELUM GR">BELUM GR (Prioritas)</option>
+          <option value="PARTIAL GR">PARTIAL GR</option>
+          <option value="SUDAH GR">SUDAH GR</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label>Outlet (Branch)</label>
+        <select id="filterOutlet"><option value="ALL">Semua Outlet</option></select>
+      </div>
+
+      <div class="filter-group">
+        <label>Supplier</label>
+        <select id="filterSupplier"><option value="ALL">Semua Supplier</option></select>
+      </div>
+
+      <button id="btnApplyFilter" class="btn" type="button">Terapkan Filter</button>
+    </section>
+
+    <!-- Overview KPI Cards -->
+    <section class="kpi-grid">
+      <div class="card kpi kpi-danger">
+        <span>PO BELUM di-GR (Pending)</span>
+        <strong id="kpiBelumGrCount">0</strong>
+        <small id="kpiBelumGrNominal">Rp 0</small>
+      </div>
+      <div class="card kpi kpi-ok">
+        <span>PO SUDAH di-GR</span>
+        <strong id="kpiSudahGrCount">0</strong>
+        <small id="kpiSudahGrNominal">Rp 0</small>
+      </div>
+      <div class="card kpi">
+        <span>Total PO Periode Terpilih</span>
+        <strong id="kpiTotalPo">0</strong>
+        <small id="kpiTotalPoNominal">Rp 0</small>
+      </div>
+      <div class="card kpi">
+        <span>Partial / Selisih GR</span>
+        <strong id="kpiPartialGr">0</strong>
+        <small id="kpiCompletionPct">Completion: 0%</small>
+      </div>
+    </section>
+
+    <!-- Analytics -->
+    <section class="analytics-grid">
+      <div class="card">
+        <h2>Outlet dengan PO Belum di-GR Terbanyak</h2>
+        <div id="chartBelumByOutlet" class="bar-list"></div>
+      </div>
+      <div class="card">
+        <h2>Supplier dengan PO Belum di-GR Terbanyak</h2>
+        <div id="chartBelumBySupplier" class="bar-list"></div>
+      </div>
+      <div class="card">
+        <h2>Volume PO per Hari</h2>
+        <div id="chartPoByDay" class="bar-list"></div>
+      </div>
+    </section>
+
+    <!-- Tabel Monitoring PO - GR -->
+    <section class="card">
+      <div class="table-header">
+        <h2>Daftar Monitoring Nomor PO &amp; Status GR</h2>
+        <input type="search" id="searchInput" placeholder="Cari Nomor PO, Nomor GR, Outlet, atau Supplier..." />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Status GR</th>
+              <th>Nomor PO</th>
+              <th>Tanggal PO</th>
+              <th>Outlet (Branch)</th>
+              <th>Supplier</th>
+              <th class="num">Nominal PO</th>
+              <th>Nomor GR</th>
+              <th>Tanggal GR</th>
+              <th class="num">Nominal GR</th>
+            </tr>
+          </thead>
+          <tbody id="poTableBody">
+            <tr><td colspan="9" class="empty">Memuat data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Sync History -->
+    <section class="card">
+      <h2>Riwayat Sinkronisasi Otomatis (Excel &rarr; Spreadsheet)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Sync ID</th>
+              <th>Waktu Selesai</th>
+              <th>File Excel ESB</th>
+              <th class="num">Total PO</th>
+              <th class="num">Belum GR</th>
+              <th class="num">Sudah GR</th>
+              <th class="num">Baru / Update</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="syncTableBody">
+            <tr><td colspan="8" class="empty">Memuat histori...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <?!= includeHtml('public/script', 'script'); ?>
+</body>
+</html>

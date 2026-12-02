@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Google Clasp Credentials & Script IDs
+.clasp.json
+.clasprc.json
+**/.clasp.json
+**/.clasprc.json
+
+# Local Browser Session, Downloaded Excel Reports & Logs
+esb-gr-scraper/data/chrome-profile/
+esb-gr-scraper/data/downloads/*.xlsx
+esb-gr-scraper/data/downloads/*.xls
+esb-gr-scraper/data/downloads/*.csv
+esb-gr-scraper/data/logs/*.log
+*.log
+npm-debug.log*
+
+# Local Databases (if used)
+*.db
+*.sqlite
+*.sqlite3
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+

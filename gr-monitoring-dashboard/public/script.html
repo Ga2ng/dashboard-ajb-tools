@@ -1,0 +1,233 @@
+<script>
+  let cachedRecords = [];
+  let optionsInitialized = false;
+  const el = (id) => document.getElementById(id);
+
+  function formatRupiah(num) {
+    return 'Rp ' + Math.round(Number(num || 0)).toLocaleString('id-ID');
+  }
+
+  function statusBadgeHtml(status) {
+    if (status === 'BELUM GR') return '<span class="badge err">BELUM GR</span>';
+    if (status === 'SUDAH GR') return '<span class="badge ok">SUDAH GR</span>';
+    if (status === 'PARTIAL GR') return '<span class="badge warn">PARTIAL GR</span>';
+    return `<span class="badge">${status}</span>`;
+  }
+
+  function initPeriodSelectors() {
+    const months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    const now = new Date();
+    const mSelect = el('filterMonth');
+    months.forEach((m, idx) => {
+      const opt = document.createElement('option');
+      opt.value = String(idx + 1).padStart(2, '0');
+      opt.textContent = m;
+      if (idx === now.getMonth()) opt.selected = true;
+      mSelect.appendChild(opt);
+    });
+
+    const ySelect = el('filterYear');
+    const curYear = now.getFullYear();
+    for (let y = curYear - 2; y <= curYear + 1; y++) {
+      const opt = document.createElement('option');
+      opt.value = String(y);
+      opt.textContent = String(y);
+      if (y === curYear) opt.selected = true;
+      ySelect.appendChild(opt);
+    }
+
+    const ymd = now.toISOString().slice(0, 10);
+    el('customStart').value = ymd.slice(0, 8) + '01';
+    el('customEnd').value = ymd;
+
+    el('filterMode').addEventListener('change', () => {
+      const isMonthly = el('filterMode').value === 'monthly';
+      el('monthlyInputs').classList.toggle('hidden', !isMonthly);
+      el('customInputs').classList.toggle('hidden', isMonthly);
+    });
+  }
+
+  function getActiveDateRange() {
+    if (el('filterMode').value === 'monthly') {
+      const y = Number(el('filterYear').value);
+      const m = Number(el('filterMonth').value);
+      const lastDay = new Date(y, m, 0).getDate();
+      const mm = String(m).padStart(2, '0');
+      return {
+        startDate: `${y}-${mm}-01`,
+        endDate: `${y}-${mm}-${String(lastDay).padStart(2, '0')}`
+      };
+    }
+    return {
+      startDate: el('customStart').value,
+      endDate: el('customEnd').value
+    };
+  }
+
+  function renderBarList(containerId, mapObj, isDanger = false) {
+    const box = el(containerId);
+    const entries = Object.entries(mapObj || {}).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    if (entries.length === 0) {
+      box.innerHTML = '<p class="empty">Tidak ada data pada filter ini</p>';
+      return;
+    }
+    const maxVal = Math.max(...entries.map((e) => e[1]), 1);
+    box.innerHTML = entries
+      .map(([label, count]) => {
+        const pct = Math.round((count / maxVal) * 100);
+        return `
+          <div class="bar-row">
+            <div class="bar-label"><span>${label}</span><strong>${count} PO</strong></div>
+            <div class="bar-track"><div class="bar-fill ${isDanger ? 'danger' : ''}" style="width:${pct}%"></div></div>
+          </div>`;
+      })
+      .join('');
+  }
+
+  function renderPoTable() {
+    const q = el('searchInput').value.trim().toLowerCase();
+    const rows = cachedRecords.filter(
+      (r) =>
+        !q ||
+        r.po_number.toLowerCase().includes(q) ||
+        r.gr_number.toLowerCase().includes(q) ||
+        r.branch_name.toLowerCase().includes(q) ||
+        r.supplier_name.toLowerCase().includes(q)
+    );
+
+    const tbody = el('poTableBody');
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="9" class="empty">Tidak ada dokumen PO yang sesuai filter</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows
+      .slice(0, 400)
+      .map(
+        (r) => `
+        <tr>
+          <td>${statusBadgeHtml(r.gr_status)}</td>
+          <td><strong>${r.po_number}</strong></td>
+          <td>${r.po_date}</td>
+          <td>${r.branch_name}</td>
+          <td>${r.supplier_name}</td>
+          <td class="num">${formatRupiah(r.po_total)}</td>
+          <td>${r.gr_number || '-'}</td>
+          <td>${r.gr_date || '-'}</td>
+          <td class="num">${r.gr_total ? formatRupiah(r.gr_total) : '-'}</td>
+        </tr>`
+      )
+      .join('');
+  }
+
+  function populateDropdowns(options) {
+    if (optionsInitialized) return;
+    optionsInitialized = true;
+
+    const outSel = el('filterOutlet');
+    (options.outlets || []).forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o;
+      opt.textContent = o;
+      outSel.appendChild(opt);
+    });
+
+    const supSel = el('filterSupplier');
+    (options.suppliers || []).forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = s;
+      supSel.appendChild(opt);
+    });
+  }
+
+  function loadData() {
+    const range = getActiveDateRange();
+    const filters = {
+      startDate: range.startDate,
+      endDate: range.endDate,
+      grStatus: el('filterStatus').value,
+      outlet: el('filterOutlet').value,
+      supplier: el('filterSupplier').value
+    };
+
+    const btn = el('btnApplyFilter');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Memuat Data...';
+    el('topBarLoader').classList.remove('hidden');
+
+    google.script.run
+      .withSuccessHandler((data) => {
+        btn.disabled = false;
+        btn.textContent = 'Terapkan Filter';
+        el('topBarLoader').classList.add('hidden');
+
+        const ov = data.overview;
+        el('sheetName').textContent = data.spreadsheetName || '-';
+        el('kpiBelumGrCount').textContent = ov.belumGrCount;
+        el('kpiBelumGrNominal').textContent = formatRupiah(ov.belumGrNominal);
+        el('kpiSudahGrCount').textContent = ov.sudahGrCount;
+        el('kpiSudahGrNominal').textContent = formatRupiah(ov.sudahGrNominal);
+        el('kpiTotalPo').textContent = ov.totalPeriodPo;
+        el('kpiTotalPoNominal').textContent = formatRupiah(ov.totalPoNominal);
+        el('kpiPartialGr').textContent = ov.partialGrCount;
+
+        const pctDone =
+          ov.totalPeriodPo > 0
+            ? Math.round((ov.sudahGrCount / ov.totalPeriodPo) * 100)
+            : 0;
+        el('kpiCompletionPct').textContent = `Completion GR: ${pctDone}%`;
+
+        el('lastSyncAt').textContent = ov.lastSyncAt || '-';
+        const badge = el('lastSyncBadge');
+        badge.textContent = ov.lastSyncStatus;
+        badge.className = 'badge ' + (ov.lastSyncStatus === 'Success' ? 'ok' : '');
+
+        populateDropdowns(data.options || {});
+        renderBarList('chartBelumByOutlet', data.analytics.belumGrByOutlet, true);
+        renderBarList('chartBelumBySupplier', data.analytics.belumGrBySupplier, true);
+        renderBarList('chartPoByDay', data.analytics.poByDay, false);
+
+        cachedRecords = data.records || [];
+        renderPoTable();
+
+        const syncBody = el('syncTableBody');
+        const history = data.syncHistory || [];
+        if (history.length === 0) {
+          syncBody.innerHTML = '<tr><td colspan="8" class="empty">Belum ada riwayat sinkronisasi</td></tr>';
+        } else {
+          syncBody.innerHTML = history
+            .map(
+              (h) => `
+              <tr>
+                <td>${h.sync_id}</td>
+                <td>${h.finished_at}</td>
+                <td>${h.source_file || '-'}</td>
+                <td class="num">${h.total_po}</td>
+                <td class="num">${h.belum_gr}</td>
+                <td class="num">${h.sudah_gr}</td>
+                <td class="num">+${h.new_records} / ~${h.updated_records}</td>
+                <td>${h.status}</td>
+              </tr>`
+            )
+            .join('');
+        }
+      })
+      .withFailureHandler((err) => {
+        btn.disabled = false;
+        btn.textContent = 'Terapkan Filter';
+        el('topBarLoader').classList.add('hidden');
+        alert('Gagal memuat data dashboard: ' + (err.message || err));
+      })
+      .getDashboardData(filters);
+  }
+
+  initPeriodSelectors();
+  el('btnApplyFilter').addEventListener('click', loadData);
+  el('filterStatus').addEventListener('change', loadData);
+  el('searchInput').addEventListener('input', renderPoTable);
+  loadData();
+</script>

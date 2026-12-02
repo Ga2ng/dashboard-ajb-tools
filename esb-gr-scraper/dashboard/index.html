@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESB PO-GR Automation — Localhost Control</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="topLoadingBar" class="top-loading-bar hidden"></div>
+
+  <header class="topbar">
+    <div>
+      <h1>ESB PO &rarr; GR Automation Panel</h1>
+      <p class="subtitle">
+        Alur wajib: <strong>Run Chrome &rarr; Login ESB &rarr; Halaman Report PO Payment &rarr; Auto Download Excel &rarr; Sync Spreadsheet</strong>
+      </p>
+    </div>
+    <span id="serverBadge" class="badge badge-ok">Localhost Ready</span>
+  </header>
+
+  <main class="grid">
+    <!-- 1. Browser Connection & Mandatory Page -->
+    <section class="card">
+      <div class="card-header">
+        <h2>1. Koneksi Chrome &amp; Halaman Wajib ESB</h2>
+        <span id="cdpBadge" class="badge badge-neutral">Disconnected</span>
+      </div>
+
+      <div class="kv-list">
+        <div class="kv">
+          <span>URL Wajib</span>
+          <code>https://erp.esb.co.id/report/report-po-payment</code>
+        </div>
+        <div class="kv">
+          <span>Tab Aktif</span>
+          <span id="activeTabTitle" class="truncate">-</span>
+        </div>
+        <div class="kv">
+          <span>Status Login &amp; Halaman</span>
+          <strong id="sessionStatus">Belum terhubung</strong>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnLaunchChrome" class="btn btn-secondary" type="button">
+          Buka Chrome (CDP)
+        </button>
+        <button id="btnConnect" class="btn btn-primary" type="button">
+          Connect
+        </button>
+        <button id="btnGotoReport" class="btn btn-outline" type="button">
+          Ke Halaman Report
+        </button>
+        <button id="btnInspect" class="btn btn-outline" type="button">
+          Inspeksi Halaman &amp; Queue
+        </button>
+        <button id="btnDisconnect" class="btn btn-outline" type="button">
+          Disconnect
+        </button>
+      </div>
+      <pre id="inspectOutput" class="code-preview hidden"></pre>
+    </section>
+
+    <!-- 2. Google Sheets & Direct Excel Import -->
+    <section class="card">
+      <div class="card-header">
+        <h2>2. Koneksi Spreadsheet &amp; Import Excel</h2>
+        <span id="sheetsBadge" class="badge badge-neutral">Belum Diuji</span>
+      </div>
+
+      <div class="kv-list">
+        <div class="kv">
+          <span>Endpoint Apps Script</span>
+          <code id="endpointPreview">-</code>
+        </div>
+        <div class="kv">
+          <span>Status Sinkronisasi</span>
+          <span id="syncStatusText">Belum diuji</span>
+        </div>
+        <div class="kv">
+          <span>File Excel Lokal Terbaru</span>
+          <code id="latestExcelName">-</code>
+        </div>
+        <div class="kv">
+          <span>Pesan Error</span>
+          <span id="syncErrorText" class="text-danger">-</span>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnPingSheets" class="btn btn-primary" type="button">
+          Test Ping Endpoint
+        </button>
+        <button id="btnImportLatestExcel" class="btn btn-secondary" type="button">
+          Auto-Konversi &amp; Sync Excel Terbaru
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. Automation Period & Queue Control -->
+    <section class="card">
+      <div class="card-header">
+        <h2>3. Penarikan Report PO-GR (Auto Queue &rarr; Excel &rarr; Sheets)</h2>
+        <span id="scrapeStageBadge" class="badge badge-neutral">Idle</span>
+      </div>
+
+      <div>
+        <span class="shortcut-label">Shortcut Periode Cepat:</span>
+        <div class="shortcut-row">
+          <button type="button" class="chip" data-shortcut="today">Hari Ini</button>
+          <button type="button" class="chip" data-shortcut="2days">Kemarin &amp; Hari Ini</button>
+          <button type="button" class="chip" data-shortcut="3days">3 Hari Terakhir</button>
+          <button type="button" class="chip" data-shortcut="7days">7 Hari Terakhir</button>
+          <button type="button" class="chip active" data-shortcut="mtd">Bulan Ini (MTD)</button>
+          <button type="button" class="chip" data-shortcut="lastmonth">Bulan Lalu</button>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label>
+          Dari Tanggal PO
+          <input type="date" id="periodStart" />
+        </label>
+        <label>
+          Sampai Tanggal PO
+          <input type="date" id="periodEnd" />
+        </label>
+      </div>
+
+      <div class="kv-list">
+        <div class="kv">
+          <span>Format Input ESB (`#popaymentreport-reportdate`)</span>
+          <code id="esbPeriodPreview">-</code>
+        </div>
+      </div>
+
+      <!-- Progress Bar Real-Time -->
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span id="scrapeMessage">Siap dijalankan</span>
+          <strong id="scrapePercent">0%</strong>
+        </div>
+        <div class="progress-track">
+          <div id="progressBarFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnStartScrape" class="btn btn-primary" type="button">
+          Show Report, Download Queue &amp; Sync
+        </button>
+        <button id="btnStopScrape" class="btn btn-danger" type="button" disabled>
+          Stop
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. Hasil Monitoring PO vs GR -->
+    <section class="card">
+      <div class="card-header">
+        <h2>4. Ringkasan Hasil Konversi &amp; Sync</h2>
+        <span id="lastFileBadge" class="badge badge-neutral">-</span>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">Total PO Terbaca</span>
+          <strong id="resTotal">0</strong>
+        </div>
+        <div class="stat-box stat-danger">
+          <span class="stat-label">PO Belum di-GR</span>
+          <strong id="resBelumGr">0</strong>
+        </div>
+        <div class="stat-box stat-ok">
+          <span class="stat-label">PO Sudah di-GR</span>
+          <strong id="resSudahGr">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">PO Baru Masuk</span>
+          <strong id="resNew">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Status Diperbarui</span>
+          <strong id="resUpdated">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Tidak Berubah</span>
+          <strong id="resUnchanged">0</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Activity Log -->
+    <section class="card card-full">
+      <div class="card-header">
+        <h2>5. Activity Log</h2>
+      </div>
+      <ul id="logList" class="log-list"></ul>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

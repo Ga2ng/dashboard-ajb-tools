@@ -1,0 +1,16 @@
+{
+  "name": "esb-gr-workspace",
+  "private": true,
+  "description": "Root shortcut scripts for esb-gr-scraper and gr-monitoring-dashboard",
+  "scripts": {
+    "push": "npm --prefix gr-monitoring-dashboard run push",
+    "pull": "npm --prefix gr-monitoring-dashboard run pull",
+    "status": "npm --prefix gr-monitoring-dashboard run status",
+    "open": "npm --prefix gr-monitoring-dashboard run open",
+    "deploy": "npm --prefix gr-monitoring-dashboard run deploy",
+    "deployments": "npm --prefix gr-monitoring-dashboard run deployments",
+    "scraper": "npm --prefix esb-gr-scraper start",
+    "chrome": "npm --prefix esb-gr-scraper run chrome"
+  }
+}
+

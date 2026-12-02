@@ -1,0 +1,16 @@
+{
+  "name": "esb-gr-scraper",
+  "version": "0.1.0",
+  "description": "Local Playwright CDP controller and GR scraper for ESB ERP syncing to Google Spreadsheet via Apps Script",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --watch src/server.js",
+    "chrome": "powershell -ExecutionPolicy Bypass -File scripts/launch-chrome.ps1"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "playwright-core": "^1.50.0",
+    "xlsx": "^0.18.5"
+  }
+}
+
