@@ -35,49 +35,73 @@ function extractJobSequence(fileName) {
 }
 
 /**
- * Membuka/me-refresh dropdown #toggle-report-queue di navbar ESB dan membaca daftar file antrean.
+ * Membuka .dropdown-report-queue (jika belum terbuka) atau klik #refresh-report-queue
+ * tanpa menyentuh logo navbar ESB sama sekali.
  */
-async function readReportQueue(page, refreshDropdown = true) {
-  const toggleSel = settings.selectors?.queueToggle || '#toggle-report-queue';
-  const toggleLoc = page.locator(toggleSel).first();
+async function readReportQueue(page, { ensureOpen = true, triggerRefresh = false } = {}) {
+  const isDropdownVisible = await page
+    .evaluate(() => {
+      const el = document.querySelector('.dropdown-report-queue');
+      if (!el) return false;
+      const style = window.getComputedStyle(el);
+      return style.display !== 'none' && style.visibility !== 'hidden' && el.offsetHeight > 0;
+    })
+    .catch(() => false);
 
-  if (refreshDropdown && (await toggleLoc.count().catch(() => 0)) > 0) {
-    // Klik tutup-buka agar AJAX reporting queue ESB me-refresh daftar terbaru
-    const expanded = await toggleLoc.getAttribute('aria-expanded').catch(() => 'false');
-    if (expanded === 'true') {
-      await toggleLoc.click({ timeout: 3000 }).catch(() => {});
-      await page.waitForTimeout(350);
+  if (ensureOpen && !isDropdownVisible) {
+    const toggleLoc = page.locator('#toggle-report-queue').first();
+    if ((await toggleLoc.count().catch(() => 0)) > 0) {
+      await toggleLoc.click({ timeout: 5000 });
+      await page.waitForTimeout(1200);
     }
-    await toggleLoc.click({ timeout: 5000 }).catch(() => {});
-    await page.waitForTimeout(1000);
+  } else if (isDropdownVisible && triggerRefresh) {
+    const refreshLoc = page.locator('#refresh-report-queue').first();
+    if (
+      (await refreshLoc.count().catch(() => 0)) > 0 &&
+      (await refreshLoc.isVisible().catch(() => false))
+    ) {
+      await refreshLoc.click({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(900);
+    }
+  }
+
+  // Tunggu sebentar apabila DataTable queue sedang menampilkan "Processing..."
+  for (let i = 0; i < 6; i++) {
+    const isProcessing = await page
+      .evaluate(() => {
+        const proc = document.querySelector('#data-table-report-queue_processing');
+        if (!proc) return false;
+        return window.getComputedStyle(proc).display !== 'none';
+      })
+      .catch(() => false);
+    if (!isProcessing) break;
+    await page.waitForTimeout(400);
   }
 
   const rawQueue = await page.evaluate(() => {
-    const toggle = document.querySelector('#toggle-report-queue');
-    const badge = toggle ? toggle.querySelector('.report-queue-badge') : null;
+    const badge = document.querySelector('#toggle-report-queue .report-queue-badge');
     const badgeCount = badge ? badge.getAttribute('data-count') || badge.innerText.trim() : '0';
 
-    const container =
-      (toggle && toggle.closest('.dropdown, li')) || document;
+    const container = document.querySelector('.dropdown-report-queue') || document;
+    const rows = Array.from(container.querySelectorAll('#data-table-report-queue tbody tr'));
+    const topRowText = rows[0] ? rows[0].innerText.trim().slice(0, 200) : '';
 
     const links = Array.from(
-      container.querySelectorAll('a.report-queue-download-btn, a[href*="/download/s3-report-file"]')
+      container.querySelectorAll(
+        'a.report-queue-download-btn, a[href*="/download/s3-report-file"]'
+      )
     );
 
     const items = links.map((a, index) => ({
       index,
       href: a.getAttribute('href') || '',
       title: a.getAttribute('title') || '',
-      rowText: (a.closest('li, tr, .queue-item, div')?.innerText || '').trim().slice(0, 200)
+      rowText: (a.closest('tr, li')?.innerText || '').trim().slice(0, 200)
     }));
-
-    const menuText = (
-      container.querySelector('.dropdown-menu')?.innerText || ''
-    ).trim();
 
     return {
       badgeCount,
-      menuText: menuText.slice(0, 500),
+      topRowText,
       items
     };
   });
@@ -91,63 +115,68 @@ async function readReportQueue(page, refreshDropdown = true) {
         ...it,
         fileName,
         seqStr: seq.toString(),
-        isPurchaseFlow: /purchase\s*flow\s*report/i.test(fileName) || /\.xlsx$/i.test(fileName)
+        isPurchaseFlow: /purchase\s*flow\s*report/i.test(fileName)
       };
     });
 
   return {
     badgeCount: rawQueue.badgeCount,
-    menuText: rawQueue.menuText,
+    topRowText: rawQueue.topRowText,
     items: parsedItems
   };
 }
 
+/**
+ * Menutup .dropdown-report-queue menggunakan tombol resmi #close-report-queue
+ * (TIDAK klik koordinat body agar tidak mengenai logo /article/index!).
+ */
 async function closeQueueDropdownIfOpen(page) {
-  const toggleSel = settings.selectors?.queueToggle || '#toggle-report-queue';
-  const toggleLoc = page.locator(toggleSel).first();
-  if ((await toggleLoc.count().catch(() => 0)) > 0) {
-    const expanded = await toggleLoc.getAttribute('aria-expanded').catch(() => 'false');
-    if (expanded === 'true') {
-      await page.locator('body').click({ position: { x: 10, y: 10 } }).catch(() => {});
-      await page.waitForTimeout(250);
-    }
-  }
+  await page
+    .evaluate(() => {
+      const dd = document.querySelector('.dropdown-report-queue');
+      if (!dd) return;
+      const style = window.getComputedStyle(dd);
+      if (style.display !== 'none') {
+        const closeBtn = document.querySelector('#close-report-queue');
+        if (closeBtn) {
+          closeBtn.click();
+        } else if (window.jQuery) {
+          window.jQuery('.dropdown-report-queue').hide();
+        } else {
+          dd.style.display = 'none';
+        }
+      }
+    })
+    .catch(() => {});
+  await page.waitForTimeout(200);
 }
 
 /**
- * Inspeksi halaman aktif ESB untuk memastikan input periode, tombol Show Report / Export,
- * dan Report Queue terbaca dengan benar.
+ * Inspeksi halaman aktif ESB & antrean Report Queue.
  */
 async function inspectCurrentPage(page) {
   const session = await evaluateSessionState(page);
   const details = await page.evaluate(() => {
     const periodInput = document.querySelector('#popaymentreport-reportdate');
+    const startHidden = document.querySelector('#popaymentreport-reportdate-start');
+    const endHidden = document.querySelector('#popaymentreport-reportdate-end');
     const showBtn = document.querySelector('#showReport');
+    const downloadBtn = document.querySelector('#downloadReport');
     const queueToggle = document.querySelector('#toggle-report-queue');
-
-    const buttons = Array.from(
-      document.querySelectorAll('form button, form a.btn, .box button, .box a.btn, .content button, .content a.btn')
-    )
-      .slice(0, 25)
-      .map((el) => ({
-        tag: el.tagName.toLowerCase(),
-        id: el.id || '',
-        name: el.getAttribute('name') || '',
-        className: el.className || '',
-        text: el.innerText.trim()
-      }));
 
     return {
       periodInputFound: Boolean(periodInput),
       currentPeriodValue: periodInput ? periodInput.value : null,
+      dateFromHidden: startHidden ? startHidden.value : null,
+      dateToHidden: endHidden ? endHidden.value : null,
       showReportFound: Boolean(showBtn),
-      queueToggleFound: Boolean(queueToggle),
-      buttons
+      downloadReportFound: Boolean(downloadBtn),
+      queueToggleFound: Boolean(queueToggle)
     };
   });
 
   const queue = details.queueToggleFound
-    ? await readReportQueue(page, true)
+    ? await readReportQueue(page, { ensureOpen: true, triggerRefresh: true })
     : { badgeCount: '0', items: [] };
   await closeQueueDropdownIfOpen(page);
 
@@ -156,6 +185,7 @@ async function inspectCurrentPage(page) {
     details,
     queuePreview: {
       badgeCount: queue.badgeCount,
+      topRowText: queue.topRowText,
       latestFiles: queue.items.slice(0, 5).map((i) => ({
         fileName: i.fileName,
         href: i.href
@@ -165,7 +195,7 @@ async function inspectCurrentPage(page) {
 }
 
 /**
- * Mengisi input periode Krajee DateRangePicker (#popaymentreport-reportdate)
+ * Mengisi #popaymentreport-reportdate beserta hidden input PoPaymentReport[dateFrom] & PoPaymentReport[dateTo]
  */
 async function setReportPeriodInput(page, periodStart, periodEnd) {
   const rangeStr = formatEsbPeriodRange(periodStart, periodEnd);
@@ -173,11 +203,13 @@ async function setReportPeriodInput(page, periodStart, periodEnd) {
   const dmyEnd = toDmy(periodEnd);
 
   const ok = await page.evaluate(
-    ({ rangeVal, startVal, endVal, startYmd, endYmd }) => {
+    ({ rangeVal, startVal, endVal }) => {
       const input = document.querySelector('#popaymentreport-reportdate');
       if (!input) return false;
 
-      // Update jQuery Krajee daterangepicker jika aktif
+      const hiddenStart = document.querySelector('#popaymentreport-reportdate-start');
+      const hiddenEnd = document.querySelector('#popaymentreport-reportdate-end');
+
       if (window.jQuery) {
         try {
           const $el = window.jQuery(input);
@@ -192,97 +224,57 @@ async function setReportPeriodInput(page, periodStart, periodEnd) {
       input.value = rangeVal;
       input.setAttribute('value', rangeVal);
 
-      // Cek apabila ada hidden start/end bawaan Krajee di dalam parent container
-      const container = input.closest('.drp-container, .form-group, form') || document;
-      const hiddenStart = container.querySelector(
-        "input[id*='reportdate-start'], input[name*='reportDate-start']"
-      );
-      const hiddenEnd = container.querySelector(
-        "input[id*='reportdate-end'], input[name*='reportDate-end']"
-      );
-      if (hiddenStart) hiddenStart.value = hiddenStart.value.includes('-') && hiddenStart.value.indexOf('-') === 4 ? startYmd : startVal;
-      if (hiddenEnd) hiddenEnd.value = hiddenEnd.value.includes('-') && hiddenEnd.value.indexOf('-') === 4 ? endYmd : endVal;
-
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      input.dispatchEvent(new Event('blur', { bubbles: true }));
+      if (hiddenStart) {
+        hiddenStart.value = startVal;
+        hiddenStart.setAttribute('value', startVal);
+      }
+      if (hiddenEnd) {
+        hiddenEnd.value = endVal;
+        hiddenEnd.setAttribute('value', endVal);
+      }
 
       if (window.jQuery) {
         try {
+          if (hiddenStart) window.jQuery(hiddenStart).trigger('change');
+          if (hiddenEnd) window.jQuery(hiddenEnd).trigger('change');
           window.jQuery(input).trigger('change');
         } catch (_) {}
+      } else {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      return input.value === rangeVal;
+
+      // Pastikan popup kalender daterangepicker tertutup rapi
+      if (window.jQuery) {
+        try {
+          const drp = window.jQuery(input).data('daterangepicker');
+          if (drp && typeof drp.hide === 'function') drp.hide();
+        } catch (_) {}
+      }
+
+      return (
+        input.value === rangeVal &&
+        (!hiddenStart || hiddenStart.value === startVal) &&
+        (!hiddenEnd || hiddenEnd.value === endVal)
+      );
     },
     {
       rangeVal: rangeStr,
       startVal: dmyStart,
-      endVal: dmyEnd,
-      startYmd: periodStart,
-      endYmd: periodEnd
+      endVal: dmyEnd
     }
   );
 
   if (!ok) {
-    throw new Error(
-      'Gagal mengatur input #popaymentreport-reportdate di halaman ESB.'
-    );
+    throw new Error('Gagal mengatur input periode #popaymentreport-reportdate di halaman ESB.');
   }
 
-  // Tutup popup kalender daterangepicker jika terbuka
-  await page.keyboard.press('Escape').catch(() => {});
   return rangeStr;
 }
 
 /**
- * Mencari dan menekan tombol Export / Download Excel pada halaman report ESB jika tersedia.
- */
-async function triggerExportIfAvailable(page) {
-  const candidates = settings.selectors?.exportButtons || [];
-
-  for (const sel of candidates) {
-    const loc = page.locator(sel).first();
-    const count = await loc.count().catch(() => 0);
-    if (count === 0) continue;
-
-    const visible = await loc.isVisible().catch(() => false);
-    const enabled = await loc.isEnabled().catch(() => false);
-    if (!visible || !enabled) continue;
-
-    const btnText = (await loc.innerText().catch(() => sel)).trim();
-    await loc.click({ timeout: 8000 });
-    await page.waitForTimeout(800);
-
-    // Jika tombol Export membuka dropdown menu (misal pilih Excel / XLSX)
-    const excelSubItem = page
-      .locator(
-        ".dropdown-menu:visible a:has-text('Excel'), .dropdown-menu:visible a:has-text('XLSX'), .dropdown-menu:visible button:has-text('Excel')"
-      )
-      .first();
-    if ((await excelSubItem.count().catch(() => 0)) > 0) {
-      await excelSubItem.click({ timeout: 5000 }).catch(() => {});
-      await page.waitForTimeout(600);
-    }
-
-    // Jika muncul konfirmasi modal/SweetAlert dari ESB ("OK" / "Yes")
-    const confirmModalBtn = page
-      .locator(
-        "button.swal2-confirm:visible, .sweet-alert button.confirm:visible, .modal.in .modal-footer button.btn-primary:visible"
-      )
-      .first();
-    if ((await confirmModalBtn.count().catch(() => 0)) > 0) {
-      await confirmModalBtn.click({ timeout: 3000 }).catch(() => {});
-    }
-
-    return { clicked: true, selector: sel, label: btnText };
-  }
-
-  return { clicked: false };
-}
-
-/**
  * Mengunduh file .xlsx dari link /download/s3-report-file menggunakan sesi login Chrome
- * tanpa membuka aplikasi Excel.
+ * tanpa membuka Excel.
  */
 async function downloadExcelFromQueueItem(page, queueItem) {
   const downloadsDir = path.resolve(__dirname, '../../data/downloads');
@@ -292,7 +284,7 @@ async function downloadExcelFromQueueItem(page, queueItem) {
   const safeName = queueItem.fileName.replace(/[<>:"/\\|?*]+/g, '_');
   const destPath = path.join(downloadsDir, safeName);
 
-  // Metode 1: Ambil langsung via authenticated Playwright APIRequestContext (cepat & tanpa dialog Save As)
+  // Metode 1: Ambil langsung via authenticated Playwright APIRequestContext
   try {
     const response = await page.context().request.get(fullUrl, {
       timeout: 45000,
@@ -300,28 +292,28 @@ async function downloadExcelFromQueueItem(page, queueItem) {
     });
     if (response.ok()) {
       const body = await response.body();
-      // Validasi magic bytes ZIP/XLSX (0x50 0x4B = "PK")
       if (body && body.length > 100 && body[0] === 0x50 && body[1] === 0x4b) {
         fs.writeFileSync(destPath, body);
         return { buffer: body, savedPath: destPath, fileName: safeName };
       }
     }
-  } catch (_) {
-    // Lanjut ke fallback klik download browser
-  }
+  } catch (_) {}
 
-  // Metode 2 (Fallback): Klik elemen a.report-queue-download-btn dan tangkap event download / folder Downloads
+  // Metode 2 (Fallback): Klik langsung a.report-queue-download-btn pada baris terbaru
   const beforeDownloadTime = Date.now();
   const downloadPromise = page.waitForEvent('download', { timeout: 25000 }).catch(() => null);
 
-  await readReportQueue(page, true);
+  await readReportQueue(page, { ensureOpen: true, triggerRefresh: false });
   const linkLoc = page
-    .locator(`a.report-queue-download-btn[href="${queueItem.href}"]`)
+    .locator(`.dropdown-report-queue a.report-queue-download-btn[href="${queueItem.href}"]`)
     .first();
   if ((await linkLoc.count().catch(() => 0)) > 0) {
     await linkLoc.click({ timeout: 8000 }).catch(() => {});
   } else {
-    await page.locator('a.report-queue-download-btn').first().click({ timeout: 8000 });
+    await page
+      .locator('.dropdown-report-queue a.report-queue-download-btn')
+      .first()
+      .click({ timeout: 8000 });
   }
 
   const downloadObj = await downloadPromise;
@@ -332,7 +324,6 @@ async function downloadExcelFromQueueItem(page, queueItem) {
     return { buffer, savedPath: destPath, fileName: safeName };
   }
 
-  // Cek di folder Downloads Windows jika Chrome langsung menyimpan otomatis
   const userDownloads = path.join(os.homedir(), 'Downloads');
   for (let wait = 0; wait < 15; wait++) {
     await page.waitForTimeout(1000);
@@ -358,16 +349,17 @@ async function downloadExcelFromQueueItem(page, queueItem) {
   }
 
   await closeQueueDropdownIfOpen(page);
-  throw new Error('Gagal mengunduh file Excel dari antrean Report Queue ESB.');
+  throw new Error('Gagal mengunduh file Excel dari Report Queue ESB.');
 }
 
 /**
- * Alur Utama Automation:
- * 1. Pastikan sudah login & di halaman https://erp.esb.co.id/report/report-po-payment
- * 2. Catat baseline Report Queue saat ini
- * 3. Isi periode (#popaymentreport-reportdate) -> Klik #showReport -> Trigger Export/Queue
- * 4. Tunggu file terbaru muncul di #toggle-report-queue
- * 5. Download otomatis & konversi langsung dari Excel ke JSON terstruktur
+ * Alur Utama Automation Sekali Tekan (Tanpa Refresh Keluar Halaman):
+ * 1. Pastikan sudah login & berada di https://erp.esb.co.id/report/report-po-payment
+ * 2. Catat daftar file antrean saat ini (buka #toggle-report-queue -> tutup via #close-report-queue)
+ * 3. Isi periode #popaymentreport-reportdate (+ dateFrom & dateTo)
+ * 4. Klik #downloadReport (AJAX resmi ESB ke ?downloadReport=true -> otomatis buka queue!)
+ * 5. Pantau #data-table-report-queue hingga muncul Purchase Flow Report_*.xlsx terbaru
+ * 6. Download otomatis & konversi langsung dari memori ke JSON terstruktur
  */
 async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, onProgress }) {
   const reportUrl = getReportUrl();
@@ -390,32 +382,34 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
     onProgress?.({
       stage: 'navigating',
       percent: 15,
-      message: `Membuka halaman wajib: ${reportUrl}...`
+      message: `Membuka halaman report: ${reportUrl}...`
     });
     await page.goto(reportUrl, {
       waitUntil: 'domcontentloaded',
       timeout: settings.pageTimeoutMs || 45000
     });
+    await page.waitForSelector('#popaymentreport-reportdate', { timeout: 15000 }).catch(() => {});
     session = await evaluateSessionState(page);
   }
 
   if (!session.loggedIn || !session.onReportPage || !session.hasPeriodInput) {
     throw new Error(
       session.reason ||
-        'Halaman https://erp.esb.co.id/report/report-po-payment belum siap. Pastikan sudah login dan berada di halaman tersebut.'
+        'Halaman https://erp.esb.co.id/report/report-po-payment belum siap.'
     );
   }
 
-  // Baseline antrean sebelum request report baru
+  // 1. Catat baseline antrean sebelum klik Download Report
   onProgress?.({
     stage: 'queue-snapshot',
     percent: 22,
-    message: 'Membaca daftar antrean Report Queue saat ini...'
+    message: 'Mencatat daftar file terakhir di Reporting Queue List...'
   });
-  const beforeQueue = await readReportQueue(page, true);
+  const beforeQueue = await readReportQueue(page, { ensureOpen: true, triggerRefresh: true });
   const beforeHrefs = new Set(beforeQueue.items.map((i) => i.href));
   let maxBeforeSeq = 0n;
   for (const it of beforeQueue.items) {
+    if (!it.isPurchaseFlow) continue;
     const seq = BigInt(it.seqStr || '0');
     if (seq > maxBeforeSeq) maxBeforeSeq = seq;
   }
@@ -423,48 +417,52 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
 
   if (shouldStop?.()) throw new Error('Proses dihentikan oleh pengguna.');
 
-  // Set periode DD-MM-YYYY - DD-MM-YYYY
+  // 2. Isi periode DD-MM-YYYY - DD-MM-YYYY beserta hidden dateFrom & dateTo
   const formattedRange = formatEsbPeriodRange(periodStart, periodEnd);
   onProgress?.({
     stage: 'filtering',
-    percent: 32,
-    message: `Mengatur periode report: ${formattedRange}...`
+    percent: 35,
+    message: `Mengisi periode: ${formattedRange}...`
   });
   await setReportPeriodInput(page, periodStart, periodEnd);
 
   if (shouldStop?.()) throw new Error('Proses dihentikan oleh pengguna.');
 
-  // Klik Show Report (#showReport)
-  const showSel = settings.selectors?.showReportButton || '#showReport';
-  const showBtn = page.locator(showSel).first();
-  if ((await showBtn.count().catch(() => 0)) === 0) {
-    throw new Error('Tombol #showReport tidak ditemukan di halaman ESB.');
+  // 3. Klik tombol #downloadReport (mengirim AJAX ke /report/report-po-payment?downloadReport=true tanpa pindah halaman)
+  const downloadBtn = page.locator('#downloadReport').first();
+  if ((await downloadBtn.count().catch(() => 0)) === 0) {
+    throw new Error('Tombol #downloadReport tidak ditemukan di halaman Report PO Payment.');
   }
 
   onProgress?.({
-    stage: 'submitting',
-    percent: 45,
-    message: 'Menekan tombol Show Report...'
+    stage: 'requesting-report',
+    percent: 48,
+    message: 'Menekan tombol Download Report (mengirim ke Reporting Queue)...'
   });
 
-  await Promise.all([
-    page.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {}),
-    showBtn.click({ timeout: 15000 })
-  ]);
-  await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
-  await page.waitForTimeout(1000);
+  const ajaxResponsePromise = page
+    .waitForResponse(
+      (res) =>
+        res.url().includes('/report/report-po-payment') &&
+        res.url().includes('downloadReport=true'),
+      { timeout: 20000 }
+    )
+    .catch(() => null);
 
-  if (shouldStop?.()) throw new Error('Proses dihentikan oleh pengguna.');
+  await downloadBtn.click({ timeout: 10000 });
 
-  // Trigger tombol Export / Download Report agar masuk ke Report Queue (jika ada tombol terpisah dari Show Report)
-  onProgress?.({
-    stage: 'exporting',
-    percent: 55,
-    message: 'Memicu Export Excel ke Report Queue...'
-  });
-  await triggerExportIfAvailable(page);
+  const ajaxRes = await ajaxResponsePromise;
+  if (ajaxRes) {
+    const resJson = await ajaxRes.json().catch(() => null);
+    if (resJson && resJson.success === false) {
+      throw new Error(`ESB menolak request report: ${resJson.message || 'Unknown error'}`);
+    }
+  }
 
-  // Polling #toggle-report-queue sampai file Excel terbaru selesai digenerate
+  // Beri jeda sebentar karena script ESB otomatis memanggil $('#toggle-report-queue').click() saat success
+  await page.waitForTimeout(1500);
+
+  // 4. Pantau #data-table-report-queue sampai file Purchase Flow Report_*.xlsx terbaru siap diunduh
   const pollInterval = settings.queuePollIntervalMs || 3000;
   const maxWaitMs = settings.queueTimeoutMs || 120000;
   const startWait = Date.now();
@@ -477,14 +475,18 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
     }
 
     const elapsedSec = Math.round((Date.now() - startWait) / 1000);
-    const pct = Math.min(78, 58 + Math.floor(elapsedSec / 3));
+    const pct = Math.min(80, 52 + Math.floor(elapsedSec / 2));
     onProgress?.({
       stage: 'waiting-queue',
       percent: pct,
-      message: `Menunggu file Excel terbaru siap di Report Queue (${elapsedSec} dtk)...`
+      message: `Menunggu generate Excel selesai di Reporting Queue (${elapsedSec} dtk)...`
     });
 
-    const currentQueue = await readReportQueue(page, true);
+    const currentQueue = await readReportQueue(page, {
+      ensureOpen: true,
+      triggerRefresh: elapsedSec > 2
+    });
+
     const newItems = currentQueue.items.filter((item) => {
       if (!item.isPurchaseFlow) return false;
       const seq = BigInt(item.seqStr || '0');
@@ -495,7 +497,6 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
     });
 
     if (newItems.length > 0) {
-      // Urutkan berdasarkan nomor urut/timestamp terbesar (paling baru)
       newItems.sort((a, b) => {
         const sa = BigInt(a.seqStr || '0');
         const sb = BigInt(b.seqStr || '0');
@@ -507,7 +508,6 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
       break;
     }
 
-    await closeQueueDropdownIfOpen(page);
     await page.waitForTimeout(pollInterval);
   }
 
@@ -515,13 +515,14 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
 
   if (!targetQueueItem) {
     throw new Error(
-      'Batas waktu habis menunggu file Excel baru di Report Queue (#toggle-report-queue). Gunakan tombol "Inspeksi Halaman" untuk mengecek tombol Export pada halaman ESB Anda.'
+      'Batas waktu habis (120 detik) menunggu file Excel baru selesai digenerate di Reporting Queue ESB.'
     );
   }
 
+  // 5. Unduh file Excel terbaru & langsung konversi di memori tanpa membuka Excel
   onProgress?.({
     stage: 'downloading',
-    percent: 84,
+    percent: 86,
     message: `Mengunduh ${targetQueueItem.fileName}...`
   });
 
@@ -529,7 +530,7 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
 
   onProgress?.({
     stage: 'converting',
-    percent: 90,
+    percent: 91,
     message: `Mengonversi otomatis file Excel (${downloaded.fileName})...`
   });
 

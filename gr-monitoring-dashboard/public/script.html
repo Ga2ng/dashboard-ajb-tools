@@ -1,137 +1,61 @@
 <script>
-  let cachedRecords = [];
-  let optionsInitialized = false;
+  const PAGE_SIZE = 50;
+  let rawRecords = [];
+  let outletProgressData = [];
+  let currentPage = 1;
+  let dropdownsPopulated = false;
+
   const el = (id) => document.getElementById(id);
 
   function formatRupiah(num) {
     return 'Rp ' + Math.round(Number(num || 0)).toLocaleString('id-ID');
   }
 
-  function statusBadgeHtml(status) {
-    if (status === 'BELUM GR') return '<span class="badge err">BELUM GR</span>';
-    if (status === 'SUDAH GR') return '<span class="badge ok">SUDAH GR</span>';
-    if (status === 'PARTIAL GR') return '<span class="badge warn">PARTIAL GR</span>';
-    return `<span class="badge">${status}</span>`;
+  function formatLocalYmd(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   }
 
-  function initPeriodSelectors() {
-    const months = [
-      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-    ];
+  function applyDatePreset(preset) {
     const now = new Date();
-    const mSelect = el('filterMonth');
-    months.forEach((m, idx) => {
-      const opt = document.createElement('option');
-      opt.value = String(idx + 1).padStart(2, '0');
-      opt.textContent = m;
-      if (idx === now.getMonth()) opt.selected = true;
-      mSelect.appendChild(opt);
-    });
+    let start = new Date(now.getFullYear(), now.getMonth(), 1);
+    let end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
 
-    const ySelect = el('filterYear');
-    const curYear = now.getFullYear();
-    for (let y = curYear - 2; y <= curYear + 1; y++) {
-      const opt = document.createElement('option');
-      opt.value = String(y);
-      opt.textContent = String(y);
-      if (y === curYear) opt.selected = true;
-      ySelect.appendChild(opt);
+    if (preset === 'lastMonth') {
+      start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      end = new Date(now.getFullYear(), now.getMonth(), 0);
+    } else if (preset === 'last7') {
+      start = new Date(now);
+      start.setDate(now.getDate() - 6);
+      end = new Date(now);
+    } else if (preset === 'today') {
+      start = new Date(now);
+      end = new Date(now);
     }
 
-    const ymd = now.toISOString().slice(0, 10);
-    el('customStart').value = ymd.slice(0, 8) + '01';
-    el('customEnd').value = ymd;
-
-    el('filterMode').addEventListener('change', () => {
-      const isMonthly = el('filterMode').value === 'monthly';
-      el('monthlyInputs').classList.toggle('hidden', !isMonthly);
-      el('customInputs').classList.toggle('hidden', isMonthly);
-    });
+    el('startDate').value = formatLocalYmd(start);
+    el('endDate').value = formatLocalYmd(end);
   }
 
-  function getActiveDateRange() {
-    if (el('filterMode').value === 'monthly') {
-      const y = Number(el('filterYear').value);
-      const m = Number(el('filterMonth').value);
-      const lastDay = new Date(y, m, 0).getDate();
-      const mm = String(m).padStart(2, '0');
-      return {
-        startDate: `${y}-${mm}-01`,
-        endDate: `${y}-${mm}-${String(lastDay).padStart(2, '0')}`
-      };
-    }
-    return {
-      startDate: el('customStart').value,
-      endDate: el('customEnd').value
-    };
+  function stageRank(rec) {
+    if (!rec.has_gr) return 0;
+    if (!rec.has_pi) return 1;
+    if (!rec.has_pp) return 2;
+    return 3;
   }
 
-  function renderBarList(containerId, mapObj, isDanger = false) {
-    const box = el(containerId);
-    const entries = Object.entries(mapObj || {}).sort((a, b) => b[1] - a[1]).slice(0, 10);
-    if (entries.length === 0) {
-      box.innerHTML = '<p class="empty">Tidak ada data pada filter ini</p>';
-      return;
-    }
-    const maxVal = Math.max(...entries.map((e) => e[1]), 1);
-    box.innerHTML = entries
-      .map(([label, count]) => {
-        const pct = Math.round((count / maxVal) * 100);
-        return `
-          <div class="bar-row">
-            <div class="bar-label"><span>${label}</span><strong>${count} PO</strong></div>
-            <div class="bar-track"><div class="bar-fill ${isDanger ? 'danger' : ''}" style="width:${pct}%"></div></div>
-          </div>`;
-      })
-      .join('');
-  }
-
-  function renderPoTable() {
-    const q = el('searchInput').value.trim().toLowerCase();
-    const rows = cachedRecords.filter(
-      (r) =>
-        !q ||
-        r.po_number.toLowerCase().includes(q) ||
-        r.gr_number.toLowerCase().includes(q) ||
-        r.branch_name.toLowerCase().includes(q) ||
-        r.supplier_name.toLowerCase().includes(q)
-    );
-
-    const tbody = el('poTableBody');
-    if (rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="9" class="empty">Tidak ada dokumen PO yang sesuai filter</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = rows
-      .slice(0, 400)
-      .map(
-        (r) => `
-        <tr>
-          <td>${statusBadgeHtml(r.gr_status)}</td>
-          <td><strong>${r.po_number}</strong></td>
-          <td>${r.po_date}</td>
-          <td>${r.branch_name}</td>
-          <td>${r.supplier_name}</td>
-          <td class="num">${formatRupiah(r.po_total)}</td>
-          <td>${r.gr_number || '-'}</td>
-          <td>${r.gr_date || '-'}</td>
-          <td class="num">${r.gr_total ? formatRupiah(r.gr_total) : '-'}</td>
-        </tr>`
-      )
-      .join('');
-  }
-
-  function populateDropdowns(options) {
-    if (optionsInitialized) return;
-    optionsInitialized = true;
+  function populateDropdownOptions(options) {
+    if (dropdownsPopulated) return;
+    dropdownsPopulated = true;
 
     const outSel = el('filterOutlet');
-    (options.outlets || []).forEach((o) => {
+    const outlets = options.outlets || [];
+    outlets.forEach((b) => {
       const opt = document.createElement('option');
-      opt.value = o;
-      opt.textContent = o;
+      opt.value = b;
+      opt.textContent = b;
       outSel.appendChild(opt);
     });
 
@@ -144,90 +68,343 @@
     });
   }
 
+  function renderOutletProgress() {
+    const grid = el('outletProgressGrid');
+    const sortMode = el('outletSort').value;
+    const selectedOutlet = el('filterOutlet').value;
+
+    el('outletCountLabel').textContent = outletProgressData.length;
+
+    const list = outletProgressData.slice();
+    list.sort((a, b) => {
+      if (sortMode === 'gr_asc') {
+        if (a.total_po === 0 && b.total_po > 0) return 1;
+        if (b.total_po === 0 && a.total_po > 0) return -1;
+        return a.gr_pct - b.gr_pct || b.belum_gr - a.belum_gr;
+      }
+      if (sortMode === 'pp_asc') {
+        if (a.total_po === 0 && b.total_po > 0) return 1;
+        if (b.total_po === 0 && a.total_po > 0) return -1;
+        return a.pp_pct - b.pp_pct || b.belum_pp - a.belum_pp;
+      }
+      if (sortMode === 'po_desc') {
+        return b.total_po - a.total_po || a.branch_name.localeCompare(b.branch_name);
+      }
+      return a.branch_name.localeCompare(b.branch_name);
+    });
+
+    if (list.length === 0) {
+      grid.innerHTML = '<div class="empty-state">Tidak ada data outlet</div>';
+      return;
+    }
+
+    grid.innerHTML = list
+      .map((o) => {
+        const isSelected = selectedOutlet === o.branch_name;
+        const isEmpty = o.total_po === 0;
+        return `
+          <div class="outlet-card ${isSelected ? 'selected' : ''} ${isEmpty ? 'empty-outlet' : ''}" data-branch="${o.branch_name}">
+            <div class="outlet-top">
+              <div>
+                <div class="outlet-name">${o.branch_name}</div>
+                <div class="outlet-nominal">${formatRupiah(o.po_nominal)}</div>
+              </div>
+              <span class="outlet-po-badge">${o.total_po} PO</span>
+            </div>
+
+            <div class="stage-bars">
+              <div class="stage-row">
+                <span class="stage-tag">GR</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-gr" style="width: ${o.gr_pct}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${o.gr_pct}%</strong> (${o.sudah_gr}/${o.total_po})</span>
+              </div>
+
+              <div class="stage-row">
+                <span class="stage-tag">PI</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-pi" style="width: ${o.pi_pct}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${o.pi_pct}%</strong> (${o.sudah_pi}/${o.total_po})</span>
+              </div>
+
+              <div class="stage-row">
+                <span class="stage-tag">PP</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-pp" style="width: ${o.pp_pct}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${o.pp_pct}%</strong> (${o.sudah_pp}/${o.total_po})</span>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    grid.querySelectorAll('.outlet-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const branch = card.getAttribute('data-branch');
+        el('filterOutlet').value = el('filterOutlet').value === branch ? 'ALL' : branch;
+        loadData();
+      });
+    });
+  }
+
+  function getFilteredAndSortedTableRows() {
+    const q = el('searchInput').value.trim().toLowerCase();
+    const sortBy = el('sortBy').value;
+
+    const filtered = rawRecords.filter((r) => {
+      if (!q) return true;
+      return (
+        r.po_number.toLowerCase().includes(q) ||
+        r.gr_number.toLowerCase().includes(q) ||
+        r.pi_number.toLowerCase().includes(q) ||
+        r.pp_number.toLowerCase().includes(q) ||
+        r.branch_name.toLowerCase().includes(q) ||
+        r.supplier_name.toLowerCase().includes(q)
+      );
+    });
+
+    filtered.sort((a, b) => {
+      if (sortBy === 'date_asc') {
+        return a.po_date.localeCompare(b.po_date) || a.po_number.localeCompare(b.po_number);
+      }
+      if (sortBy === 'stage_asc') {
+        return stageRank(a) - stageRank(b) || b.po_date.localeCompare(a.po_date);
+      }
+      if (sortBy === 'stage_desc') {
+        return stageRank(b) - stageRank(a) || b.po_date.localeCompare(a.po_date);
+      }
+      if (sortBy === 'amount_desc') {
+        return b.po_total - a.po_total;
+      }
+      if (sortBy === 'amount_asc') {
+        return a.po_total - b.po_total;
+      }
+      if (sortBy === 'outlet_asc') {
+        return a.branch_name.localeCompare(b.branch_name) || b.po_date.localeCompare(a.po_date);
+      }
+      return b.po_date.localeCompare(a.po_date) || b.po_number.localeCompare(a.po_number);
+    });
+
+    return filtered;
+  }
+
+  function renderPoTable() {
+    const rows = getFilteredAndSortedTableRows();
+    const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    if (currentPage > totalPages) currentPage = totalPages;
+
+    const startIdx = (currentPage - 1) * PAGE_SIZE;
+    const pageRows = rows.slice(startIdx, startIdx + PAGE_SIZE);
+
+    el('tableSummaryText').textContent = `Menampilkan ${rows.length} dokumen PO sesuai filter aktif`;
+    el('pageInfo').textContent = `Halaman ${currentPage} dari ${totalPages} (${rows.length} PO)`;
+    el('btnPrevPage').disabled = currentPage <= 1;
+    el('btnNextPage').disabled = currentPage >= totalPages;
+
+    const tbody = el('poTableBody');
+    if (pageRows.length === 0) {
+      tbody.innerHTML =
+        '<tr><td colspan="8" class="empty-cell">Tidak ada dokumen PO pada periode / filter yang dipilih.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = pageRows
+      .map((r) => {
+        const grCell = r.has_gr
+          ? `<span class="doc-primary">${r.gr_number}</span><span class="doc-sub">${r.gr_date || '-'}</span>`
+          : `<span class="pill pill-pending">Belum GR</span>`;
+
+        const piCell = r.has_pi
+          ? `<span class="doc-primary">${r.pi_number}</span><span class="doc-sub">${r.pi_date || '-'}</span>`
+          : `<span class="pill pill-wait">Belum PI</span>`;
+
+        const ppCell = r.has_pp
+          ? `<span class="doc-primary">${r.pp_number}</span><span class="doc-sub">${r.pp_date || '-'}</span>`
+          : `<span class="pill pill-neutral">Belum PP</span>`;
+
+        return `
+          <tr>
+            <td>
+              <span class="doc-primary">${r.po_number}</span>
+              <span class="doc-sub">${r.po_date}</span>
+            </td>
+            <td><strong>${r.branch_name}</strong></td>
+            <td>${r.supplier_name}</td>
+            <td class="num"><strong>${formatRupiah(r.po_total)}</strong></td>
+            <td>
+              <div class="step-pills">
+                <span class="step-dot ${r.has_gr ? 'done-gr' : ''}">${r.has_gr ? '✓ GR' : 'GR'}</span>
+                <span class="step-dot ${r.has_pi ? 'done-pi' : ''}">${r.has_pi ? '✓ PI' : 'PI'}</span>
+                <span class="step-dot ${r.has_pp ? 'done-pp' : ''}">${r.has_pp ? '✓ PP' : 'PP'}</span>
+              </div>
+            </td>
+            <td>${grCell}</td>
+            <td>${piCell}</td>
+            <td>${ppCell}</td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  function renderDashboard(data) {
+    if (!data || !data.overview) return;
+
+    const ov = data.overview;
+    el('sheetName').textContent = data.spreadsheetName || 'DB_AJB_Dashboard';
+    el('activePeriodLabel').textContent = `${data.appliedPeriod.startDate} s/d ${data.appliedPeriod.endDate}`;
+
+    el('lastSyncAt').textContent = ov.lastSyncAt || '-';
+    const syncBadge = el('lastSyncBadge');
+    syncBadge.textContent = ov.lastSyncStatus || 'Read-Only';
+    syncBadge.className = 'pill ' + (ov.lastSyncStatus === 'Success' ? 'pill-gr' : 'pill-neutral');
+
+    // KPI Cards
+    el('kpiTotalPo').textContent = ov.totalPo;
+    el('kpiPoNominal').textContent = formatRupiah(ov.poNominal);
+
+    el('kpiSudahGr').textContent = ov.sudahGr;
+    el('kpiGrDenom').textContent = ov.totalPo;
+    el('kpiGrPct').textContent = `${ov.grPct}%`;
+    el('kpiGrBar').style.width = `${ov.grPct}%`;
+    el('kpiGrNominal').textContent = formatRupiah(ov.grNominal);
+    el('kpiBelumGr').textContent = ov.belumGr;
+
+    el('kpiSudahPi').textContent = ov.sudahPi;
+    el('kpiPiDenom').textContent = ov.totalPo;
+    el('kpiPiPct').textContent = `${ov.piPct}%`;
+    el('kpiPiBar').style.width = `${ov.piPct}%`;
+    el('kpiPiNominal').textContent = formatRupiah(ov.piNominal);
+    el('kpiBelumPi').textContent = ov.belumPi;
+
+    el('kpiSudahPp').textContent = ov.sudahPp;
+    el('kpiPpDenom').textContent = ov.totalPo;
+    el('kpiPpPct').textContent = `${ov.ppPct}%`;
+    el('kpiPpBar').style.width = `${ov.ppPct}%`;
+    el('kpiPpNominal').textContent = formatRupiah(ov.ppNominal);
+    el('kpiBelumPp').textContent = ov.belumPp;
+
+    populateDropdownOptions(data.options || {});
+
+    outletProgressData = data.outletProgress || [];
+    renderOutletProgress();
+
+    rawRecords = data.records || [];
+    currentPage = 1;
+    renderPoTable();
+
+    // Sync History
+    const syncBody = el('syncTableBody');
+    const history = data.syncHistory || [];
+    if (history.length === 0) {
+      syncBody.innerHTML = '<tr><td colspan="9" class="empty-cell">Belum ada riwayat sinkronisasi</td></tr>';
+    } else {
+      syncBody.innerHTML = history
+        .map(
+          (h) => `
+          <tr>
+            <td class="doc-primary">${h.sync_id}</td>
+            <td>${h.finished_at}</td>
+            <td>${h.period_start} &rarr; ${h.period_end}</td>
+            <td>${h.source_file || '-'}</td>
+            <td class="num">${h.total_po}</td>
+            <td class="num">${h.sudah_gr}</td>
+            <td class="num">${h.sudah_pi}</td>
+            <td class="num">${h.sudah_pp}</td>
+            <td><span class="pill ${h.status === 'Success' ? 'pill-gr' : 'pill-wait'}">${h.status}</span></td>
+          </tr>
+        `
+        )
+        .join('');
+    }
+  }
+
   function loadData() {
-    const range = getActiveDateRange();
     const filters = {
-      startDate: range.startDate,
-      endDate: range.endDate,
-      grStatus: el('filterStatus').value,
+      startDate: el('startDate').value,
+      endDate: el('endDate').value,
       outlet: el('filterOutlet').value,
+      stage: el('filterStage').value,
       supplier: el('filterSupplier').value
     };
 
-    const btn = el('btnApplyFilter');
+    const btn = el('btnApply');
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span>Memuat Data...';
-    el('topBarLoader').classList.remove('hidden');
+    btn.innerHTML = '<span class="spinner"></span>Memuat...';
+    el('topLoader').classList.remove('hidden');
 
     google.script.run
       .withSuccessHandler((data) => {
         btn.disabled = false;
         btn.textContent = 'Terapkan Filter';
-        el('topBarLoader').classList.add('hidden');
-
-        const ov = data.overview;
-        el('sheetName').textContent = data.spreadsheetName || '-';
-        el('kpiBelumGrCount').textContent = ov.belumGrCount;
-        el('kpiBelumGrNominal').textContent = formatRupiah(ov.belumGrNominal);
-        el('kpiSudahGrCount').textContent = ov.sudahGrCount;
-        el('kpiSudahGrNominal').textContent = formatRupiah(ov.sudahGrNominal);
-        el('kpiTotalPo').textContent = ov.totalPeriodPo;
-        el('kpiTotalPoNominal').textContent = formatRupiah(ov.totalPoNominal);
-        el('kpiPartialGr').textContent = ov.partialGrCount;
-
-        const pctDone =
-          ov.totalPeriodPo > 0
-            ? Math.round((ov.sudahGrCount / ov.totalPeriodPo) * 100)
-            : 0;
-        el('kpiCompletionPct').textContent = `Completion GR: ${pctDone}%`;
-
-        el('lastSyncAt').textContent = ov.lastSyncAt || '-';
-        const badge = el('lastSyncBadge');
-        badge.textContent = ov.lastSyncStatus;
-        badge.className = 'badge ' + (ov.lastSyncStatus === 'Success' ? 'ok' : '');
-
-        populateDropdowns(data.options || {});
-        renderBarList('chartBelumByOutlet', data.analytics.belumGrByOutlet, true);
-        renderBarList('chartBelumBySupplier', data.analytics.belumGrBySupplier, true);
-        renderBarList('chartPoByDay', data.analytics.poByDay, false);
-
-        cachedRecords = data.records || [];
-        renderPoTable();
-
-        const syncBody = el('syncTableBody');
-        const history = data.syncHistory || [];
-        if (history.length === 0) {
-          syncBody.innerHTML = '<tr><td colspan="8" class="empty">Belum ada riwayat sinkronisasi</td></tr>';
-        } else {
-          syncBody.innerHTML = history
-            .map(
-              (h) => `
-              <tr>
-                <td>${h.sync_id}</td>
-                <td>${h.finished_at}</td>
-                <td>${h.source_file || '-'}</td>
-                <td class="num">${h.total_po}</td>
-                <td class="num">${h.belum_gr}</td>
-                <td class="num">${h.sudah_gr}</td>
-                <td class="num">+${h.new_records} / ~${h.updated_records}</td>
-                <td>${h.status}</td>
-              </tr>`
-            )
-            .join('');
-        }
+        el('topLoader').classList.add('hidden');
+        renderDashboard(data);
       })
       .withFailureHandler((err) => {
         btn.disabled = false;
         btn.textContent = 'Terapkan Filter';
-        el('topBarLoader').classList.add('hidden');
-        alert('Gagal memuat data dashboard: ' + (err.message || err));
+        el('topLoader').classList.add('hidden');
+        alert('Gagal membaca data Spreadsheet: ' + (err.message || err));
       })
       .getDashboardData(filters);
   }
 
-  initPeriodSelectors();
-  el('btnApplyFilter').addEventListener('click', loadData);
-  el('filterStatus').addEventListener('change', loadData);
-  el('searchInput').addEventListener('input', renderPoTable);
+  function bindEvents() {
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyDatePreset(btn.getAttribute('data-preset'));
+        loadData();
+      });
+    });
+
+    const clearPresetActive = () => {
+      document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
+    };
+    el('startDate').addEventListener('change', clearPresetActive);
+    el('endDate').addEventListener('change', clearPresetActive);
+
+    el('btnApply').addEventListener('click', loadData);
+    el('filterOutlet').addEventListener('change', loadData);
+    el('filterStage').addEventListener('change', loadData);
+    el('filterSupplier').addEventListener('change', loadData);
+
+    document.querySelectorAll('.kpi-card[data-quick-stage]').forEach((card) => {
+      card.addEventListener('click', () => {
+        el('filterStage').value = card.getAttribute('data-quick-stage');
+        loadData();
+      });
+    });
+
+    el('outletSort').addEventListener('change', renderOutletProgress);
+    el('sortBy').addEventListener('change', () => {
+      currentPage = 1;
+      renderPoTable();
+    });
+    el('searchInput').addEventListener('input', () => {
+      currentPage = 1;
+      renderPoTable();
+    });
+
+    el('btnPrevPage').addEventListener('click', () => {
+      if (currentPage > 1) {
+        currentPage -= 1;
+        renderPoTable();
+      }
+    });
+    el('btnNextPage').addEventListener('click', () => {
+      currentPage += 1;
+      renderPoTable();
+    });
+  }
+
+  // Default awal wajib Bulan Ini
+  applyDatePreset('thisMonth');
+  bindEvents();
   loadData();
 </script>

@@ -1,17 +1,12 @@
-/**
- * Endpoint GET — Menyajikan Dashboard Monitoring Online (Read-Only untuk Manager).
- */
 function doGet() {
   const template = createTemplateCompat('public/index', 'index');
   return template
     .evaluate()
-    .setTitle('ESB GR Monitoring Dashboard')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+    .setTitle('ESB Purchase Flow Monitoring — Manager Dashboard')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
-/**
- * Endpoint POST — Menerima ping dan batch sinkronisasi GR dari aplikasi lokal esb-gr-scraper.
- */
 function doPost(e) {
   try {
     if (!e || !e.postData || !e.postData.contents) {
@@ -33,7 +28,18 @@ function doPost(e) {
         ok: true,
         message: 'Endpoint Apps Script aktif dan terhubung ke Spreadsheet',
         spreadsheet_name: ss.getName(),
-        server_time: new Date().toISOString()
+        server_time: nowWibString()
+      });
+    }
+
+    if (action === 'reset_database') {
+      return jsonResponse(resetAndInitCleanDatabase());
+    }
+
+    if (action === 'dashboard_preview') {
+      return jsonResponse({
+        ok: true,
+        data: getDashboardData(payload.filters || {})
       });
     }
 
@@ -57,9 +63,6 @@ function jsonResponse(obj) {
   );
 }
 
-/**
- * Helper kompatibel Clasp (`public/style`) maupun copy-paste manual (`style`).
- */
 function createTemplateCompat(claspPath, flatPath) {
   try {
     return HtmlService.createTemplateFromFile(claspPath);
@@ -75,4 +78,3 @@ function includeHtml(claspPath, flatPath) {
     return HtmlService.createHtmlOutputFromFile(flatPath).getContent();
   }
 }
-

@@ -3,6 +3,25 @@ const path = require('path');
 const os = require('os');
 const XLSX = require('xlsx');
 
+const KNOWN_16_OUTLETS = [
+  'CIAMSO REST AREA',
+  'HALAMAN 78',
+  'KEDAI CIAMSO BANDUNG',
+  'KEDAI CIAMSO BANYUWANGI',
+  'KEDAI CIAMSO DHARMAHUSADA',
+  'KEDAI CIAMSO JEMBER',
+  'KEDAI CIAMSO JEMURSARI',
+  'KEDAI CIAMSO JOGJA',
+  'KEDAI CIAMSO MALANG',
+  'KEDAI CIAMSO PASURUAN',
+  'KEDAI CIAMSO TA',
+  'KEDAI CIAMSO UNESA',
+  'Kapulaga Heritage',
+  'ONETWOTHREE COFFEE',
+  'OTEWE KOPI',
+  'PASAR TERANG by Kedai Ciamso'
+];
+
 function parseEsbAmount(val) {
   if (val === null || val === undefined || val === '') return 0;
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -10,12 +29,10 @@ function parseEsbAmount(val) {
   const str = String(val).trim();
   if (!str) return 0;
 
-  // Format US: 1,246,875.00
   if (/^-?[\d,]+\.\d+$/.test(str)) {
     const n = Number(str.replace(/,/g, ''));
     return Number.isFinite(n) ? n : 0;
   }
-  // Format ID: 1.246.875,00
   if (/^-?[\d.]+,\d+$/.test(str)) {
     const n = Number(str.replace(/\./g, '').replace(',', '.'));
     return Number.isFinite(n) ? n : 0;
@@ -31,11 +48,9 @@ function normalizeDate(val) {
     return val.toISOString().slice(0, 10);
   }
   const s = String(val).trim();
-  // YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
     return s.slice(0, 10);
   }
-  // DD-MM-YYYY atau DD/MM/YYYY
   const dmy = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})/);
   if (dmy) {
     return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
@@ -45,7 +60,7 @@ function normalizeDate(val) {
 
 /**
  * Membaca buffer atau file Excel "Purchase Flow Report" dari ESB ERP
- * dan mengonversinya menjadi struktur siap kirim ke Google Spreadsheet.
+ * dan memetakan progres lengkap PO -> GR -> PI -> PP per dokumen PO & Outlet.
  */
 function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xlsx') {
   const workbook = Buffer.isBuffer(input)
@@ -71,7 +86,6 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     throw new Error('Isi sheet Excel terlalu pendek / bukan format Purchase Flow Report ESB.');
   }
 
-  // Ekstrak metadata bagian atas (Generated, Period, Branch, Username)
   const metadata = {
     sourceFileName,
     sheetName,
@@ -130,12 +144,12 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     grNumber: idxOf('Goods Receipt Number'),
     grDate: idxOf('Goods Receipt Date'),
     grTotal: idxOf('Goods Receipt Total'),
-    invNumber: idxOf('Purchase Invoice Number'),
-    invDate: idxOf('Purchase Invoice Date'),
-    invTotal: idxOf('Purchase Invoice Total'),
-    payNumber: idxOf('Purchase Payment Number'),
-    payDate: idxOf('Purchase Payment Date'),
-    payTotal: idxOf('Purchase Payment Total'),
+    piNumber: idxOf('Purchase Invoice Number'),
+    piDate: idxOf('Purchase Invoice Date'),
+    piTotal: idxOf('Purchase Invoice Total'),
+    ppNumber: idxOf('Purchase Payment Number'),
+    ppDate: idxOf('Purchase Payment Date'),
+    ppTotal: idxOf('Purchase Payment Total'),
     retNumber: idxOf('Goods Receipt Return Number'),
     retDate: idxOf('Goods Receipt Return Date'),
     retTotal: idxOf('Goods Receipt Return Total')
@@ -152,44 +166,29 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     const supplierName = String(r[col.supplier] || '').trim();
     const poNum = String(r[col.poNumber] || '').trim();
     const spNum = String(r[col.spNumber] || '').trim();
-    const prNum = String(r[col.prNumber] || '').trim();
 
-    // Lewati baris kosong atau baris footer total tanpa nomor dokumen
-    if (!poNum && !spNum && !prNum) continue;
+    // Fokus pada dokumen PO (atau Simple Purchase jika tidak ada nomor PO)
+    if (!poNum && !spNum) continue;
 
     rawDataRows.push(r.slice(0, headerRow.length));
 
-    let docNumber = poNum;
-    let docType = 'PO';
-    let docDate = normalizeDate(r[col.poDate]);
-    let docTotal = parseEsbAmount(r[col.poTotal]);
-
-    if (!poNum && spNum) {
-      docNumber = spNum;
-      docType = 'SIMPLE_PURCHASE';
-      docDate = normalizeDate(r[col.spDate]);
-      docTotal = parseEsbAmount(r[col.spTotal]);
-    } else if (!poNum && !spNum && prNum) {
-      docNumber = prNum;
-      docType = 'PR_ONLY';
-      docDate = normalizeDate(r[col.prDate]);
-      docTotal = 0;
-    }
+    const docNumber = poNum || spNum;
+    const docDate = poNum ? normalizeDate(r[col.poDate]) : normalizeDate(r[col.spDate]);
+    const docTotal = poNum ? parseEsbAmount(r[col.poTotal]) : parseEsbAmount(r[col.spTotal]);
+    const prNum = String(r[col.prNumber] || '').trim();
 
     const key = `${branchName.toUpperCase()}||${docNumber.toUpperCase()}`;
     if (!poMap.has(key)) {
       poMap.set(key, {
         po_number: docNumber,
-        doc_type: docType,
         po_date: docDate,
         branch_name: branchName || '-',
         supplier_name: supplierName || '-',
         pr_number: prNum || '',
-        pr_date: normalizeDate(r[col.prDate]),
         po_total: docTotal,
         grMap: new Map(),
-        invMap: new Map(),
-        payMap: new Map(),
+        piMap: new Map(),
+        ppMap: new Map(),
         retMap: new Map()
       });
     }
@@ -206,19 +205,19 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
       });
     }
 
-    const invNum = String(r[col.invNumber] || '').trim();
-    if (invNum && !entry.invMap.has(invNum)) {
-      entry.invMap.set(invNum, {
-        date: normalizeDate(r[col.invDate]),
-        total: parseEsbAmount(r[col.invTotal])
+    const piNum = String(r[col.piNumber] || '').trim();
+    if (piNum && !entry.piMap.has(piNum)) {
+      entry.piMap.set(piNum, {
+        date: normalizeDate(r[col.piDate]),
+        total: parseEsbAmount(r[col.piTotal])
       });
     }
 
-    const payNum = String(r[col.payNumber] || '').trim();
-    if (payNum && !entry.payMap.has(payNum)) {
-      entry.payMap.set(payNum, {
-        date: normalizeDate(r[col.payDate]),
-        total: parseEsbAmount(r[col.payTotal])
+    const ppNum = String(r[col.ppNumber] || '').trim();
+    if (ppNum && !entry.ppMap.has(ppNum)) {
+      entry.ppMap.set(ppNum, {
+        date: normalizeDate(r[col.ppDate]),
+        total: parseEsbAmount(r[col.ppTotal])
       });
     }
 
@@ -232,69 +231,69 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
   }
 
   const records = [];
-  let belumGrCount = 0;
   let sudahGrCount = 0;
-  let partialGrCount = 0;
+  let belumGrCount = 0;
+  let sudahPiCount = 0;
+  let sudahPpCount = 0;
 
   for (const item of poMap.values()) {
     const grNumbers = Array.from(item.grMap.keys());
-    const grDates = Array.from(item.grMap.values())
-      .map((g) => g.date)
-      .filter(Boolean)
-      .sort();
-    const grTotal = Array.from(item.grMap.values()).reduce((sum, g) => sum + g.total, 0);
+    const grDates = Array.from(item.grMap.values()).map((x) => x.date).filter(Boolean).sort();
+    const grTotal = Array.from(item.grMap.values()).reduce((s, x) => s + x.total, 0);
 
-    const invNumbers = Array.from(item.invMap.keys());
-    const invTotal = Array.from(item.invMap.values()).reduce((sum, v) => sum + v.total, 0);
+    const piNumbers = Array.from(item.piMap.keys());
+    const piDates = Array.from(item.piMap.values()).map((x) => x.date).filter(Boolean).sort();
+    const piTotal = Array.from(item.piMap.values()).reduce((s, x) => s + x.total, 0);
 
-    const payNumbers = Array.from(item.payMap.keys());
-    const payTotal = Array.from(item.payMap.values()).reduce((sum, v) => sum + v.total, 0);
+    const ppNumbers = Array.from(item.ppMap.keys());
+    const ppDates = Array.from(item.ppMap.values()).map((x) => x.date).filter(Boolean).sort();
+    const ppTotal = Array.from(item.ppMap.values()).reduce((s, x) => s + x.total, 0);
 
     const retNumbers = Array.from(item.retMap.keys());
-    const retTotal = Array.from(item.retMap.values()).reduce((sum, v) => sum + v.total, 0);
+    const retTotal = Array.from(item.retMap.values()).reduce((s, x) => s + x.total, 0);
 
-    let grStatus = 'BELUM GR';
-    if (item.doc_type === 'SIMPLE_PURCHASE') {
-      grStatus = 'SIMPLE PURCHASE';
-    } else if (item.doc_type === 'PR_ONLY') {
-      grStatus = 'BELUM PO';
-    } else if (grNumbers.length > 0) {
-      if (item.po_total > 0 && grTotal > 0 && grTotal + 1 < item.po_total) {
-        grStatus = 'PARTIAL GR';
-        partialGrCount += 1;
-      } else {
-        grStatus = 'SUDAH GR';
-        sudahGrCount += 1;
-      }
-    } else {
-      belumGrCount += 1;
-    }
+    const hasGr = grNumbers.length > 0;
+    const hasPi = piNumbers.length > 0;
+    const hasPp = ppNumbers.length > 0;
+
+    if (hasGr) sudahGrCount += 1;
+    else belumGrCount += 1;
+
+    if (hasPi) sudahPiCount += 1;
+    if (hasPp) sudahPpCount += 1;
+
+    // Tahap progres: BELUM_GR -> SUDAH_GR -> SUDAH_PI -> SUDAH_PP
+    let flowStage = 'BELUM_GR';
+    if (hasPp) flowStage = 'SUDAH_PP';
+    else if (hasPi) flowStage = 'SUDAH_PI';
+    else if (hasGr) flowStage = 'SUDAH_GR';
 
     records.push({
       po_number: item.po_number,
-      doc_type: item.doc_type,
       po_date: item.po_date,
       branch_name: item.branch_name,
       supplier_name: item.supplier_name,
       pr_number: item.pr_number,
-      pr_date: item.pr_date,
       po_total: Math.round(item.po_total * 100) / 100,
-      gr_status: grStatus,
+      flow_stage: flowStage,
+      is_gr: hasGr ? 'SUDAH' : 'BELUM',
       gr_number: grNumbers.join(', '),
       gr_date: grDates[grDates.length - 1] || '',
       gr_total: Math.round(grTotal * 100) / 100,
-      selisih_po_gr: Math.round((item.po_total - grTotal) * 100) / 100,
-      invoice_number: invNumbers.join(', '),
-      invoice_total: Math.round(invTotal * 100) / 100,
-      payment_number: payNumbers.join(', '),
-      payment_total: Math.round(payTotal * 100) / 100,
+      is_pi: hasPi ? 'SUDAH' : 'BELUM',
+      pi_number: piNumbers.join(', '),
+      pi_date: piDates[piDates.length - 1] || '',
+      pi_total: Math.round(piTotal * 100) / 100,
+      is_pp: hasPp ? 'SUDAH' : 'BELUM',
+      pp_number: ppNumbers.join(', '),
+      pp_date: ppDates[ppDates.length - 1] || '',
+      pp_total: Math.round(ppTotal * 100) / 100,
       return_number: retNumbers.join(', '),
       return_total: Math.round(retTotal * 100) / 100,
       source_file: sourceFileName
     });
   }
 
-  // Ekstrak periode YYYY-MM-DD dari metadata.periodText jika tersedia ("01-12-2026 - 31-12-2026")
   let parsedStart = '';
   let parsedEnd = '';
   const periodMatch = metadata.periodText.match(
@@ -319,15 +318,12 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
       uniquePoCount: records.length,
       belumGrCount,
       sudahGrCount,
-      partialGrCount
+      sudahPiCount,
+      sudahPpCount
     }
   };
 }
 
-/**
- * Mencari file Purchase Flow Report_*.xlsx paling baru di folder downloads lokal
- * atau folder Downloads pengguna Windows.
- */
 function findLatestLocalPurchaseFlowExcel() {
   const candidateDirs = [
     path.resolve(__dirname, '../../data/downloads'),
@@ -352,9 +348,9 @@ function findLatestLocalPurchaseFlowExcel() {
 }
 
 module.exports = {
+  KNOWN_16_OUTLETS,
   parsePurchaseFlowExcel,
   findLatestLocalPurchaseFlowExcel,
   parseEsbAmount,
   normalizeDate
 };
-

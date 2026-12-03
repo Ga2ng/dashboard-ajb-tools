@@ -147,7 +147,7 @@ function renderState(data) {
     startBtn.innerHTML = `<span class="spinner"></span><span>Memproses (${runtime.stage})...</span>`;
   } else if (activeActionCount === 0) {
     startBtn.disabled = false;
-    startBtn.textContent = 'Show Report, Download Queue & Sync';
+    startBtn.textContent = 'Download Report, Queue & Sync Otomatis';
   }
   el('btnStopScrape').disabled = !runtime.isRunning;
 
@@ -167,11 +167,11 @@ function renderState(data) {
   el('lastFileBadge').textContent = runtime.lastFile || 'Belum ada file';
   const r = runtime.lastResult || {};
   el('resTotal').textContent = r.total_found ?? 0;
-  el('resBelumGr').textContent = r.belum_gr_count ?? 0;
   el('resSudahGr').textContent = r.sudah_gr_count ?? 0;
+  el('resSudahPi').textContent = r.sudah_pi_count ?? 0;
+  el('resSudahPp').textContent = r.sudah_pp_count ?? 0;
   el('resNew').textContent = r.new_records ?? 0;
   el('resUpdated').textContent = r.updated_records ?? 0;
-  el('resUnchanged').textContent = r.unchanged_records ?? 0;
 
   // 5. Log
   const logList = el('logList');

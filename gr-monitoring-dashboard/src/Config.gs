@@ -1,33 +1,52 @@
 const APP_CONFIG = {
   SHEETS: {
-    PO_GR_DATA: 'PO_GR_DATA',
-    RAW_LAST_EXPORT: 'RAW_LAST_EXPORT',
+    PO_FLOW_DATA: 'PO_FLOW_DATA',
+    SUMMARY: 'SUMMARY',
     SYNC_LOG: 'SYNC_LOG',
-    SUMMARY: 'SUMMARY'
+    RAW_LAST_EXPORT: 'RAW_LAST_EXPORT'
   },
-  PO_GR_HEADERS: [
+  KNOWN_OUTLETS: [
+    'CIAMSO REST AREA',
+    'HALAMAN 78',
+    'KEDAI CIAMSO BANDUNG',
+    'KEDAI CIAMSO BANYUWANGI',
+    'KEDAI CIAMSO DHARMAHUSADA',
+    'KEDAI CIAMSO JEMBER',
+    'KEDAI CIAMSO JEMURSARI',
+    'KEDAI CIAMSO JOGJA',
+    'KEDAI CIAMSO MALANG',
+    'KEDAI CIAMSO PASURUAN',
+    'KEDAI CIAMSO TA',
+    'KEDAI CIAMSO UNESA',
+    'Kapulaga Heritage',
+    'ONETWOTHREE COFFEE',
+    'OTEWE KOPI',
+    'PASAR TERANG by Kedai Ciamso'
+  ],
+  PO_FLOW_HEADERS: [
     'PO_NUMBER',
-    'DOC_TYPE',
     'PO_DATE',
     'BRANCH_NAME',
     'SUPPLIER_NAME',
     'PR_NUMBER',
-    'PR_DATE',
     'PO_TOTAL',
-    'GR_STATUS',
+    'FLOW_STAGE',
+    'IS_GR',
     'GR_NUMBER',
     'GR_DATE',
     'GR_TOTAL',
-    'SELISIH_PO_GR',
-    'INVOICE_NUMBER',
-    'INVOICE_TOTAL',
-    'PAYMENT_NUMBER',
-    'PAYMENT_TOTAL',
+    'IS_PI',
+    'PI_NUMBER',
+    'PI_DATE',
+    'PI_TOTAL',
+    'IS_PP',
+    'PP_NUMBER',
+    'PP_DATE',
+    'PP_TOTAL',
     'RETURN_NUMBER',
     'RETURN_TOTAL',
     'SOURCE_FILE',
-    'FIRST_SEEN_AT',
-    'LAST_SYNCED_AT'
+    'UPDATED_AT'
   ],
   SYNC_HEADERS: [
     'SYNC_ID',
@@ -37,8 +56,9 @@ const APP_CONFIG = {
     'PERIOD_END',
     'SOURCE_FILE',
     'TOTAL_PO',
-    'BELUM_GR',
     'SUDAH_GR',
+    'SUDAH_PI',
+    'SUDAH_PP',
     'NEW_RECORDS',
     'UPDATED_RECORDS',
     'UNCHANGED_RECORDS',
@@ -72,12 +92,9 @@ function isValidApiToken(incomingToken) {
   return Boolean(incomingToken && incomingToken === expected);
 }
 
-/**
- * Jalankan fungsi ini dari editor Apps Script untuk menginisialisasi seluruh sheet
- * (PO_GR_DATA, RAW_LAST_EXPORT, SYNC_LOG, SUMMARY) dan memastikan API_TOKEN siap.
- */
 function setupProject() {
   const ss = getTargetSpreadsheet();
+  ss.setSpreadsheetTimeZone('Asia/Jakarta');
   ensureAllSheets(ss);
 
   const props = PropertiesService.getScriptProperties();
@@ -87,7 +104,5 @@ function setupProject() {
     props.setProperty('API_TOKEN', token);
   }
 
-  Logger.log('Setup database berhasil pada Spreadsheet: ' + ss.getName());
-  Logger.log('Sheet siap: PO_GR_DATA, RAW_LAST_EXPORT, SYNC_LOG, SUMMARY');
-  Logger.log('API_TOKEN siap digunakan.');
+  Logger.log('Setup berhasil untuk Spreadsheet: ' + ss.getName());
 }

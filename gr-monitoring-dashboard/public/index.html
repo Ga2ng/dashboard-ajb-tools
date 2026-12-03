@@ -2,171 +2,283 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <title>ESB PO - GR Monitoring Dashboard</title>
+  <title>ESB Purchase Flow Monitoring</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <?!= includeHtml('public/style', 'style'); ?>
 </head>
 <body>
-  <div id="topBarLoader" class="top-loader hidden"></div>
+  <div id="topLoader" class="top-loader hidden"></div>
 
-  <header class="header">
-    <div>
-      <h1>ESB Purchase Order (PO) &rarr; Goods Receipt (GR) Monitoring</h1>
-      <p class="sub">Database: <strong id="sheetName">Memuat...</strong> &bull; Monitoring PO Belum di-GR (Read-Only)</p>
-    </div>
-    <div class="sync-pill">
-      <span>Update Terakhir: <strong id="lastSyncAt">-</strong></span>
-      <span id="lastSyncBadge" class="badge">-</span>
-    </div>
-  </header>
-
-  <main class="container">
-    <!-- Filter Bar -->
-    <section class="card filter-bar">
-      <div class="filter-group">
-        <label>Mode Periode PO</label>
-        <select id="filterMode">
-          <option value="monthly">Bulanan (Monthly)</option>
-          <option value="custom">Rentang Tanggal (Custom)</option>
-        </select>
-      </div>
-
-      <div id="monthlyInputs" class="filter-inline">
-        <div class="filter-group">
-          <label>Bulan</label>
-          <select id="filterMonth"></select>
-        </div>
-        <div class="filter-group">
-          <label>Tahun</label>
-          <select id="filterYear"></select>
+  <div class="shell">
+    <!-- Top Executive Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <h1>Purchase Flow Monitoring</h1>
+          <p class="subtitle">
+            Progres Penyelesaian <strong>PO &rarr; GR &rarr; PI &rarr; PP</strong> &bull;
+            Sumber: <span id="sheetName">DB_AJB_Dashboard</span>
+          </p>
         </div>
       </div>
 
-      <div id="customInputs" class="filter-inline hidden">
-        <div class="filter-group">
-          <label>Dari Tanggal</label>
-          <input type="date" id="customStart" />
+      <div class="header-meta">
+        <div class="sync-info">
+          <span class="sync-label">Sinkronisasi Terakhir</span>
+          <strong id="lastSyncAt">Memuat...</strong>
         </div>
-        <div class="filter-group">
-          <label>Sampai Tanggal</label>
-          <input type="date" id="customEnd" />
+        <span id="lastSyncBadge" class="pill pill-neutral">Read-Only</span>
+      </div>
+    </header>
+
+    <!-- Filter & Date Toolbar -->
+    <section class="surface toolbar">
+      <div class="toolbar-top">
+        <div class="preset-group">
+          <span class="field-caption">Periode Cepat:</span>
+          <button type="button" class="preset-btn active" data-preset="thisMonth">Bulan Ini</button>
+          <button type="button" class="preset-btn" data-preset="lastMonth">Bulan Lalu</button>
+          <button type="button" class="preset-btn" data-preset="last7">7 Hari Terakhir</button>
+          <button type="button" class="preset-btn" data-preset="today">Hari Ini</button>
+        </div>
+        <div class="active-period-tag">
+          Periode Aktif: <strong id="activePeriodLabel">-</strong>
         </div>
       </div>
 
-      <div class="filter-group">
-        <label>Status GR</label>
-        <select id="filterStatus">
-          <option value="ALL">Semua Status</option>
-          <option value="BELUM GR">BELUM GR (Prioritas)</option>
-          <option value="PARTIAL GR">PARTIAL GR</option>
-          <option value="SUDAH GR">SUDAH GR</option>
-        </select>
-      </div>
+      <div class="toolbar-controls">
+        <div class="field">
+          <label for="startDate">Dari Tanggal PO</label>
+          <input type="date" id="startDate" />
+        </div>
 
-      <div class="filter-group">
-        <label>Outlet (Branch)</label>
-        <select id="filterOutlet"><option value="ALL">Semua Outlet</option></select>
-      </div>
+        <div class="field">
+          <label for="endDate">Sampai Tanggal PO</label>
+          <input type="date" id="endDate" />
+        </div>
 
-      <div class="filter-group">
-        <label>Supplier</label>
-        <select id="filterSupplier"><option value="ALL">Semua Supplier</option></select>
-      </div>
+        <div class="field">
+          <label for="filterOutlet">Outlet (Branch Name)</label>
+          <select id="filterOutlet">
+            <option value="ALL">Semua Outlet (16 Outlet)</option>
+          </select>
+        </div>
 
-      <button id="btnApplyFilter" class="btn" type="button">Terapkan Filter</button>
-    </section>
+        <div class="field">
+          <label for="filterStage">Status Progres</label>
+          <select id="filterStage">
+            <option value="ALL">Semua PO</option>
+            <option value="SUDAH_GR">Sudah di-GR</option>
+            <option value="BELUM_GR">Belum di-GR</option>
+            <option value="SUDAH_PI">Sudah di-PI (Invoice)</option>
+            <option value="BELUM_PI">Belum di-PI (Invoice)</option>
+            <option value="SUDAH_PP">Sudah di-PP (Payment)</option>
+            <option value="BELUM_PP">Belum di-PP (Payment)</option>
+          </select>
+        </div>
 
-    <!-- Overview KPI Cards -->
-    <section class="kpi-grid">
-      <div class="card kpi kpi-danger">
-        <span>PO BELUM di-GR (Pending)</span>
-        <strong id="kpiBelumGrCount">0</strong>
-        <small id="kpiBelumGrNominal">Rp 0</small>
-      </div>
-      <div class="card kpi kpi-ok">
-        <span>PO SUDAH di-GR</span>
-        <strong id="kpiSudahGrCount">0</strong>
-        <small id="kpiSudahGrNominal">Rp 0</small>
-      </div>
-      <div class="card kpi">
-        <span>Total PO Periode Terpilih</span>
-        <strong id="kpiTotalPo">0</strong>
-        <small id="kpiTotalPoNominal">Rp 0</small>
-      </div>
-      <div class="card kpi">
-        <span>Partial / Selisih GR</span>
-        <strong id="kpiPartialGr">0</strong>
-        <small id="kpiCompletionPct">Completion: 0%</small>
+        <div class="field">
+          <label for="filterSupplier">Supplier</label>
+          <select id="filterSupplier">
+            <option value="ALL">Semua Supplier</option>
+          </select>
+        </div>
+
+        <div class="field field-action">
+          <button id="btnApply" type="button" class="btn-primary">
+            Terapkan Filter
+          </button>
+        </div>
       </div>
     </section>
 
-    <!-- Analytics -->
-    <section class="analytics-grid">
-      <div class="card">
-        <h2>Outlet dengan PO Belum di-GR Terbanyak</h2>
-        <div id="chartBelumByOutlet" class="bar-list"></div>
+    <!-- 4 Executive KPI Cards (PO -> GR -> PI -> PP) -->
+    <section class="kpi-row">
+      <div class="surface kpi-card" data-quick-stage="ALL">
+        <div class="kpi-head">
+          <span class="kpi-title">Total Purchase Order (PO)</span>
+          <span class="pill pill-slate">100%</span>
+        </div>
+        <div class="kpi-value" id="kpiTotalPo">0</div>
+        <div class="kpi-bar-track">
+          <div class="kpi-bar-fill fill-slate" style="width: 100%"></div>
+        </div>
+        <div class="kpi-foot">
+          <span id="kpiPoNominal">Rp 0</span>
+          <span>Dokumen PO</span>
+        </div>
       </div>
-      <div class="card">
-        <h2>Supplier dengan PO Belum di-GR Terbanyak</h2>
-        <div id="chartBelumBySupplier" class="bar-list"></div>
+
+      <div class="surface kpi-card" data-quick-stage="SUDAH_GR">
+        <div class="kpi-head">
+          <span class="kpi-title">Sudah di-GR (Goods Receipt)</span>
+          <span class="pill pill-gr" id="kpiGrPct">0%</span>
+        </div>
+        <div class="kpi-value">
+          <span id="kpiSudahGr">0</span>
+          <small class="kpi-denom">/ <span id="kpiGrDenom">0</span></small>
+        </div>
+        <div class="kpi-bar-track">
+          <div id="kpiGrBar" class="kpi-bar-fill fill-gr" style="width: 0%"></div>
+        </div>
+        <div class="kpi-foot">
+          <span id="kpiGrNominal">Rp 0</span>
+          <span class="pending-hint">Belum GR: <strong id="kpiBelumGr">0</strong></span>
+        </div>
       </div>
-      <div class="card">
-        <h2>Volume PO per Hari</h2>
-        <div id="chartPoByDay" class="bar-list"></div>
+
+      <div class="surface kpi-card" data-quick-stage="SUDAH_PI">
+        <div class="kpi-head">
+          <span class="kpi-title">Sudah di-PI (Purchase Invoice)</span>
+          <span class="pill pill-pi" id="kpiPiPct">0%</span>
+        </div>
+        <div class="kpi-value">
+          <span id="kpiSudahPi">0</span>
+          <small class="kpi-denom">/ <span id="kpiPiDenom">0</span></small>
+        </div>
+        <div class="kpi-bar-track">
+          <div id="kpiPiBar" class="kpi-bar-fill fill-pi" style="width: 0%"></div>
+        </div>
+        <div class="kpi-foot">
+          <span id="kpiPiNominal">Rp 0</span>
+          <span class="pending-hint">Belum PI: <strong id="kpiBelumPi">0</strong></span>
+        </div>
+      </div>
+
+      <div class="surface kpi-card" data-quick-stage="SUDAH_PP">
+        <div class="kpi-head">
+          <span class="kpi-title">Sudah di-PP (Purchase Payment)</span>
+          <span class="pill pill-pp" id="kpiPpPct">0%</span>
+        </div>
+        <div class="kpi-value">
+          <span id="kpiSudahPp">0</span>
+          <small class="kpi-denom">/ <span id="kpiPpDenom">0</span></small>
+        </div>
+        <div class="kpi-bar-track">
+          <div id="kpiPpBar" class="kpi-bar-fill fill-pp" style="width: 0%"></div>
+        </div>
+        <div class="kpi-foot">
+          <span id="kpiPpNominal">Rp 0</span>
+          <span class="pending-hint">Belum PP: <strong id="kpiBelumPp">0</strong></span>
+        </div>
       </div>
     </section>
 
-    <!-- Tabel Monitoring PO - GR -->
-    <section class="card">
-      <div class="table-header">
-        <h2>Daftar Monitoring Nomor PO &amp; Status GR</h2>
-        <input type="search" id="searchInput" placeholder="Cari Nomor PO, Nomor GR, Outlet, atau Supplier..." />
+    <!-- 16-Outlet Progress Bar Section -->
+    <section class="surface section-card">
+      <div class="section-header">
+        <div>
+          <h2>Progres Penyelesaian per Outlet (<span id="outletCountLabel">16</span> Outlet)</h2>
+          <p class="section-desc">
+            Klik salah satu kartu outlet untuk memfilter tabel PO di bawah, atau klik lagi untuk menampilkan semua outlet.
+          </p>
+        </div>
+
+        <div class="section-actions">
+          <div class="legend">
+            <span><i class="dot fill-gr"></i>GR</span>
+            <span><i class="dot fill-pi"></i>PI</span>
+            <span><i class="dot fill-pp"></i>PP</span>
+          </div>
+          <select id="outletSort" aria-label="Urutan Outlet">
+            <option value="name_asc">Urutkan: Nama Outlet (A &rarr; Z)</option>
+            <option value="gr_asc">Urutkan: Progres GR Terendah</option>
+            <option value="pp_asc">Urutkan: Progres PP Terendah</option>
+            <option value="po_desc">Urutkan: Jumlah PO Terbanyak</option>
+          </select>
+        </div>
       </div>
-      <div class="table-wrap">
+
+      <div id="outletProgressGrid" class="outlet-grid">
+        <div class="empty-state">Memuat progres 16 outlet...</div>
+      </div>
+    </section>
+
+    <!-- Detailed PO Table with Sorting & Search -->
+    <section class="surface section-card">
+      <div class="section-header">
+        <div>
+          <h2>Daftar Dokumen PO &amp; Status Tahapan</h2>
+          <p class="section-desc" id="tableSummaryText">Menampilkan 0 dokumen PO</p>
+        </div>
+
+        <div class="table-controls">
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="Cari No. PO, GR, PI, PP, Supplier, Outlet..."
+          />
+          <select id="sortBy" aria-label="Sorting Tabel">
+            <option value="date_desc">Urutkan: Tanggal PO (Terbaru)</option>
+            <option value="date_asc">Urutkan: Tanggal PO (Terlama)</option>
+            <option value="stage_asc">Urutkan: Belum Selesai di Atas</option>
+            <option value="stage_desc">Urutkan: Sudah Selesai (PP) di Atas</option>
+            <option value="amount_desc">Urutkan: Nominal PO (Terbesar)</option>
+            <option value="amount_asc">Urutkan: Nominal PO (Terkecil)</option>
+            <option value="outlet_asc">Urutkan: Outlet (A &rarr; Z)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-container">
         <table>
           <thead>
             <tr>
-              <th>Status GR</th>
-              <th>Nomor PO</th>
-              <th>Tanggal PO</th>
+              <th>Nomor PO &amp; Tanggal</th>
               <th>Outlet (Branch)</th>
               <th>Supplier</th>
               <th class="num">Nominal PO</th>
-              <th>Nomor GR</th>
-              <th>Tanggal GR</th>
-              <th class="num">Nominal GR</th>
+              <th>Tahapan</th>
+              <th>Goods Receipt (GR)</th>
+              <th>Purchase Invoice (PI)</th>
+              <th>Purchase Payment (PP)</th>
             </tr>
           </thead>
           <tbody id="poTableBody">
-            <tr><td colspan="9" class="empty">Memuat data...</td></tr>
+            <tr>
+              <td colspan="8" class="empty-cell">Memuat data PO...</td>
+            </tr>
           </tbody>
         </table>
       </div>
+
+      <div class="pagination-bar">
+        <span id="pageInfo">Halaman 1 dari 1</span>
+        <div class="page-buttons">
+          <button type="button" id="btnPrevPage" class="btn-outline" disabled>&lsaquo; Sebelumnya</button>
+          <button type="button" id="btnNextPage" class="btn-outline" disabled>Berikutnya &rsaquo;</button>
+        </div>
+      </div>
     </section>
 
-    <!-- Sync History -->
-    <section class="card">
-      <h2>Riwayat Sinkronisasi Otomatis (Excel &rarr; Spreadsheet)</h2>
-      <div class="table-wrap">
+    <!-- Collapsible Sync History -->
+    <details class="surface sync-details">
+      <summary>Riwayat Sinkronisasi Data Terakhir</summary>
+      <div class="table-container sync-table-wrap">
         <table>
           <thead>
             <tr>
               <th>Sync ID</th>
-              <th>Waktu Selesai</th>
-              <th>File Excel ESB</th>
+              <th>Waktu Selesai (WIB)</th>
+              <th>Periode</th>
+              <th>File Sumber</th>
               <th class="num">Total PO</th>
-              <th class="num">Belum GR</th>
-              <th class="num">Sudah GR</th>
-              <th class="num">Baru / Update</th>
+              <th class="num">GR</th>
+              <th class="num">PI</th>
+              <th class="num">PP</th>
               <th>Status</th>
             </tr>
           </thead>
           <tbody id="syncTableBody">
-            <tr><td colspan="8" class="empty">Memuat histori...</td></tr>
+            <tr><td colspan="9" class="empty-cell">Belum ada riwayat</td></tr>
           </tbody>
         </table>
       </div>
-    </section>
-  </main>
+    </details>
+  </div>
 
   <?!= includeHtml('public/script', 'script'); ?>
 </body>
