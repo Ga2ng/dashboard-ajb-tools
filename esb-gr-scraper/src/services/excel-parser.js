@@ -60,7 +60,7 @@ function normalizeDate(val) {
 
 /**
  * Membaca buffer atau file Excel "Purchase Flow Report" dari ESB ERP
- * dan memetakan progres lengkap PO -> GR -> PI -> PP per dokumen PO & Outlet.
+ * dengan alur lurus & simpel: PO -> GR -> PI -> PP -> Release Payment (RP).
  */
 function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xlsx') {
   const workbook = Buffer.isBuffer(input)
@@ -150,6 +150,9 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     ppNumber: idxOf('Purchase Payment Number'),
     ppDate: idxOf('Purchase Payment Date'),
     ppTotal: idxOf('Purchase Payment Total'),
+    rpNumber: idxOf('Release Payment Number'),
+    rpDate: idxOf('Release Payment Date'),
+    rpTotal: idxOf('Release Payment Total'),
     retNumber: idxOf('Goods Receipt Return Number'),
     retDate: idxOf('Goods Receipt Return Date'),
     retTotal: idxOf('Goods Receipt Return Total')
@@ -167,7 +170,6 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     const poNum = String(r[col.poNumber] || '').trim();
     const spNum = String(r[col.spNumber] || '').trim();
 
-    // Fokus pada dokumen PO (atau Simple Purchase jika tidak ada nomor PO)
     if (!poNum && !spNum) continue;
 
     rawDataRows.push(r.slice(0, headerRow.length));
@@ -189,6 +191,7 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
         grMap: new Map(),
         piMap: new Map(),
         ppMap: new Map(),
+        rpMap: new Map(),
         retMap: new Map()
       });
     }
@@ -221,7 +224,18 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
       });
     }
 
-    const retNum = String(r[col.retNumber] || '').trim();
+    const rpNum = col.rpNumber >= 0 ? String(r[col.rpNumber] || '').trim() : '';
+    const rpDateVal = col.rpDate >= 0 ? normalizeDate(r[col.rpDate]) : '';
+    const rpKey = rpNum || (rpDateVal ? `DATE:${rpDateVal}` : '');
+    if (rpKey && !entry.rpMap.has(rpKey)) {
+      entry.rpMap.set(rpKey, {
+        number: rpNum,
+        date: rpDateVal,
+        total: col.rpTotal >= 0 ? parseEsbAmount(r[col.rpTotal]) : 0
+      });
+    }
+
+    const retNum = col.retNumber >= 0 ? String(r[col.retNumber] || '').trim() : '';
     if (retNum && !entry.retMap.has(retNum)) {
       entry.retMap.set(retNum, {
         date: normalizeDate(r[col.retDate]),
@@ -235,6 +249,7 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
   let belumGrCount = 0;
   let sudahPiCount = 0;
   let sudahPpCount = 0;
+  let sudahRpCount = 0;
 
   for (const item of poMap.values()) {
     const grNumbers = Array.from(item.grMap.keys());
@@ -249,24 +264,31 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     const ppDates = Array.from(item.ppMap.values()).map((x) => x.date).filter(Boolean).sort();
     const ppTotal = Array.from(item.ppMap.values()).reduce((s, x) => s + x.total, 0);
 
+    const rpValues = Array.from(item.rpMap.values());
+    const rpNumbers = rpValues.map((x) => x.number).filter(Boolean);
+    const rpDates = rpValues.map((x) => x.date).filter(Boolean).sort();
+    const rpTotal = rpValues.reduce((s, x) => s + x.total, 0);
+
     const retNumbers = Array.from(item.retMap.keys());
     const retTotal = Array.from(item.retMap.values()).reduce((s, x) => s + x.total, 0);
 
     const hasGr = grNumbers.length > 0;
     const hasPi = piNumbers.length > 0;
     const hasPp = ppNumbers.length > 0;
+    const hasRp = rpValues.length > 0;
 
     if (hasGr) sudahGrCount += 1;
     else belumGrCount += 1;
 
     if (hasPi) sudahPiCount += 1;
     if (hasPp) sudahPpCount += 1;
+    if (hasRp) sudahRpCount += 1;
 
-    // Tahap progres: BELUM_GR -> SUDAH_GR -> SUDAH_PI -> SUDAH_PP
-    let flowStage = 'BELUM_GR';
-    if (hasPp) flowStage = 'SUDAH_PP';
-    else if (hasPi) flowStage = 'SUDAH_PI';
-    else if (hasGr) flowStage = 'SUDAH_GR';
+    let flowStage = 'PO';
+    if (hasRp) flowStage = 'RP';
+    else if (hasPp) flowStage = 'PP';
+    else if (hasPi) flowStage = 'PI';
+    else if (hasGr) flowStage = 'GR';
 
     records.push({
       po_number: item.po_number,
@@ -288,6 +310,10 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
       pp_number: ppNumbers.join(', '),
       pp_date: ppDates[ppDates.length - 1] || '',
       pp_total: Math.round(ppTotal * 100) / 100,
+      is_rp: hasRp ? 'SUDAH' : 'BELUM',
+      rp_number: rpNumbers.join(', '),
+      rp_date: rpDates[rpDates.length - 1] || '',
+      rp_total: Math.round(rpTotal * 100) / 100,
       return_number: retNumbers.join(', '),
       return_total: Math.round(retTotal * 100) / 100,
       source_file: sourceFileName
@@ -319,7 +345,8 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
       belumGrCount,
       sudahGrCount,
       sudahPiCount,
-      sudahPpCount
+      sudahPpCount,
+      sudahRpCount
     }
   };
 }

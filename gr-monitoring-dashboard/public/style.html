@@ -18,6 +18,9 @@
     --pp: #8b5cf6;
     --pp-bg: #f5f3ff;
     --pp-text: #6d28d9;
+    --rp: #0891b2;
+    --rp-bg: #ecfeff;
+    --rp-text: #0e7490;
     --warn-bg: #fffbeb;
     --warn-text: #b45309;
     --danger-bg: #fef2f2;
@@ -37,14 +40,14 @@
     color: var(--text);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    padding: 24px 20px 48px;
+    padding: 22px 18px 48px;
   }
 
   .top-loader {
     position: fixed;
     top: 0; left: 0; right: 0;
     height: 3px;
-    background: linear-gradient(90deg, var(--accent), var(--gr), var(--pp), var(--accent));
+    background: linear-gradient(90deg, var(--accent), var(--gr), var(--pp), var(--rp));
     background-size: 250% 100%;
     animation: loaderSlide 1.2s linear infinite;
     z-index: 9999;
@@ -57,6 +60,11 @@
 
   @keyframes spin {
     to { transform: rotate(360deg); }
+  }
+
+  @keyframes pulseRing {
+    0% { transform: scale(0.85); opacity: 0.9; }
+    75%, 100% { transform: scale(2.1); opacity: 0; }
   }
 
   .spinner {
@@ -75,7 +83,7 @@
   }
 
   .shell {
-    max-width: 1320px;
+    max-width: 1360px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -89,7 +97,7 @@
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   }
 
-  /* Header */
+  /* Header & Standout "Update Terakhir" Banner */
   .topbar {
     display: flex;
     justify-content: space-between;
@@ -107,9 +115,9 @@
 
   .brand-dot {
     width: 12px;
-    height: 36px;
+    height: 38px;
     border-radius: 6px;
-    background: linear-gradient(180deg, var(--gr), var(--pi), var(--pp));
+    background: linear-gradient(180deg, var(--gr), var(--pi), var(--pp), var(--rp));
   }
 
   .topbar h1 {
@@ -123,22 +131,88 @@
     color: var(--muted);
   }
 
-  .header-meta {
+  /* Eye-catching Update Terakhir Box */
+  .update-banner {
     display: flex;
     align-items: center;
     gap: 12px;
+    background: linear-gradient(135deg, #eff6ff 0%, #ecfdf5 100%);
+    border: 1.5px solid #93c5fd;
+    border-radius: 12px;
+    padding: 9px 15px;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
   }
 
-  .sync-info {
+  .pulse-wrap {
+    position: relative;
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+  }
+
+  .pulse-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: #10b981;
+    animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+  }
+
+  .pulse-dot {
+    position: relative;
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #059669;
+    border: 2px solid #ffffff;
+  }
+
+  .update-content {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
-    font-size: 0.8rem;
+    gap: 3px;
   }
 
-  .sync-label {
-    color: var(--muted);
-    font-size: 0.72rem;
+  .update-kicker {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #1e40af;
+  }
+
+  .update-time-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .update-timestamp-badge {
+    display: inline-flex;
+    align-items: center;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 0.83rem;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 7px;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 1px 3px rgba(29, 78, 216, 0.25);
+  }
+
+  .update-ago-pill {
+    display: inline-flex;
+    align-items: center;
+    background: #d1fae5;
+    color: #065f46;
+    border: 1px solid #6ee7b7;
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
   }
 
   /* Pills */
@@ -147,7 +221,7 @@
     align-items: center;
     padding: 3px 9px;
     border-radius: 999px;
-    font-size: 0.73rem;
+    font-size: 0.72rem;
     font-weight: 600;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
@@ -171,6 +245,11 @@
   .pill-pp {
     background: var(--pp-bg);
     color: var(--pp-text);
+  }
+
+  .pill-rp {
+    background: var(--rp-bg);
+    color: var(--rp-text);
   }
 
   .pill-pending {
@@ -250,8 +329,8 @@
 
   .toolbar-controls {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 10px;
     align-items: end;
   }
 
@@ -262,18 +341,18 @@
   }
 
   .field label {
-    font-size: 0.74rem;
+    font-size: 0.73rem;
     font-weight: 600;
     color: var(--muted);
   }
 
   select, input[type="date"], input[type="search"] {
     height: 38px;
-    padding: 0 11px;
+    padding: 0 10px;
     border: 1px solid var(--border);
     border-radius: 8px;
     font-family: inherit;
-    font-size: 0.84rem;
+    font-size: 0.83rem;
     color: var(--text);
     background: #fff;
     outline: none;
@@ -295,7 +374,7 @@
     border: none;
     border-radius: 8px;
     font-family: inherit;
-    font-size: 0.84rem;
+    font-size: 0.83rem;
     font-weight: 600;
     cursor: pointer;
     transition: background 0.15s ease, opacity 0.15s ease;
@@ -327,15 +406,15 @@
     cursor: not-allowed;
   }
 
-  /* KPI Cards */
+  /* 5 KPI Cards */
   .kpi-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
   }
 
   .kpi-card {
-    padding: 18px;
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -356,20 +435,20 @@
   }
 
   .kpi-title {
-    font-size: 0.8rem;
+    font-size: 0.79rem;
     font-weight: 600;
     color: var(--text-secondary);
   }
 
   .kpi-value {
-    font-size: 1.7rem;
+    font-size: 1.6rem;
     font-weight: 700;
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
   }
 
   .kpi-denom {
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     font-weight: 500;
     color: var(--muted);
   }
@@ -391,12 +470,13 @@
   .fill-gr { background: var(--gr); }
   .fill-pi { background: var(--pi); }
   .fill-pp { background: var(--pp); }
+  .fill-rp { background: var(--rp); }
 
   .kpi-foot {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
@@ -494,7 +574,7 @@
   }
 
   .outlet-card.empty-outlet {
-    opacity: 0.65;
+    opacity: 0.6;
   }
 
   .outlet-top {
@@ -532,15 +612,15 @@
   .stage-bars {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 6px;
   }
 
   .stage-row {
     display: grid;
-    grid-template-columns: 28px 1fr 82px;
+    grid-template-columns: 32px 1fr 84px;
     align-items: center;
     gap: 8px;
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     font-variant-numeric: tabular-nums;
   }
 
@@ -574,7 +654,7 @@
 
   /* Table */
   #searchInput {
-    min-width: 270px;
+    min-width: 280px;
   }
 
   .table-container {
@@ -586,12 +666,12 @@
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.82rem;
+    font-size: 0.81rem;
   }
 
   th, td {
     text-align: left;
-    padding: 11px 12px;
+    padding: 10px 11px;
     border-bottom: 1px solid #f1f5f9;
     vertical-align: middle;
   }
@@ -599,7 +679,7 @@
   th {
     background: #f8fafc;
     color: var(--muted);
-    font-size: 0.74rem;
+    font-size: 0.72rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.03em;
@@ -629,7 +709,7 @@
 
   .doc-sub {
     display: block;
-    font-size: 0.73rem;
+    font-size: 0.72rem;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
@@ -637,13 +717,14 @@
   .step-pills {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
+    white-space: nowrap;
   }
 
   .step-dot {
     padding: 2px 6px;
     border-radius: 5px;
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 700;
     border: 1px solid var(--border);
     background: #f8fafc;
@@ -668,6 +749,12 @@
     color: var(--pp-text);
   }
 
+  .step-dot.done-rp {
+    background: var(--rp-bg);
+    border-color: #a5f3fc;
+    color: var(--rp-text);
+  }
+
   .empty-state, .empty-cell {
     text-align: center;
     color: var(--muted);
@@ -688,7 +775,6 @@
     gap: 8px;
   }
 
-  /* Collapsible Sync Footer */
   .sync-details {
     padding: 14px 18px;
   }

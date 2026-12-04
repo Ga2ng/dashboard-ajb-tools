@@ -56,6 +56,7 @@ async function syncParsedExcelToSheets({
     sudah_gr_count: parsedExcel.stats?.sudahGrCount || 0,
     sudah_pi_count: parsedExcel.stats?.sudahPiCount || 0,
     sudah_pp_count: parsedExcel.stats?.sudahPpCount || 0,
+    sudah_rp_count: parsedExcel.stats?.sudahRpCount || 0,
     sent_records: 0,
     new_records: 0,
     updated_records: 0,

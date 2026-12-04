@@ -18,6 +18,49 @@
     return `${y}-${m}-${day}`;
   }
 
+  /**
+   * Mengubah string WIB "YYYY-MM-DD HH:mm:ss" menjadi tampilan ramah orang awam
+   * misal: "04 Des 2026 • 11:05 WIB" beserta label relatif ("Baru saja" / "2 jam lalu").
+   */
+  function formatFriendlyUpdateTimestamp(rawStr) {
+    if (!rawStr || rawStr === '-') {
+      return { formatted: 'Belum ada data', relative: '-' };
+    }
+    const monthsShort = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+    ];
+    const m = String(rawStr)
+      .trim()
+      .match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+
+    if (!m) {
+      return { formatted: rawStr, relative: 'Aktif' };
+    }
+
+    const year = Number(m[1]);
+    const monthIdx = Number(m[2]) - 1;
+    const day = m[3];
+    const hh = m[4];
+    const mm = m[5];
+    const ss = m[6] || '00';
+
+    const formatted = `${day} ${monthsShort[monthIdx] || m[2]} ${year} • ${hh}:${mm} WIB`;
+
+    // Hitung selisih waktu relatif dalam WIB (+07:00)
+    const parsedDate = new Date(`${m[1]}-${m[2]}-${day}T${hh}:${mm}:${ss}+07:00`);
+    let relative = 'Terbaru';
+    if (!Number.isNaN(parsedDate.getTime())) {
+      const diffMin = Math.max(0, Math.floor((Date.now() - parsedDate.getTime()) / 60000));
+      if (diffMin < 2) relative = 'Baru saja';
+      else if (diffMin < 60) relative = `${diffMin} menit lalu`;
+      else if (diffMin < 1440) relative = `${Math.floor(diffMin / 60)} jam lalu`;
+      else relative = `${Math.floor(diffMin / 1440)} hari lalu`;
+    }
+
+    return { formatted, relative };
+  }
+
   function applyDatePreset(preset) {
     const now = new Date();
     let start = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -43,7 +86,8 @@
     if (!rec.has_gr) return 0;
     if (!rec.has_pi) return 1;
     if (!rec.has_pp) return 2;
-    return 3;
+    if (!rec.has_rp) return 3;
+    return 4;
   }
 
   function populateDropdownOptions(options) {
@@ -51,8 +95,7 @@
     dropdownsPopulated = true;
 
     const outSel = el('filterOutlet');
-    const outlets = options.outlets || [];
-    outlets.forEach((b) => {
+    (options.outlets || []).forEach((b) => {
       const opt = document.createElement('option');
       opt.value = b;
       opt.textContent = b;
@@ -81,6 +124,11 @@
         if (a.total_po === 0 && b.total_po > 0) return 1;
         if (b.total_po === 0 && a.total_po > 0) return -1;
         return a.gr_pct - b.gr_pct || b.belum_gr - a.belum_gr;
+      }
+      if (sortMode === 'pi_asc') {
+        if (a.total_po === 0 && b.total_po > 0) return 1;
+        if (b.total_po === 0 && a.total_po > 0) return -1;
+        return a.pi_pct - b.pi_pct || b.belum_pi - a.belum_pi;
       }
       if (sortMode === 'pp_asc') {
         if (a.total_po === 0 && b.total_po > 0) return 1;
@@ -136,6 +184,14 @@
                 </div>
                 <span class="stage-stat"><strong>${o.pp_pct}%</strong> (${o.sudah_pp}/${o.total_po})</span>
               </div>
+
+              <div class="stage-row">
+                <span class="stage-tag">RP</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-rp" style="width: ${o.rp_pct}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${o.rp_pct}%</strong> (${o.sudah_rp}/${o.total_po})</span>
+              </div>
             </div>
           </div>
         `;
@@ -162,6 +218,8 @@
         r.gr_number.toLowerCase().includes(q) ||
         r.pi_number.toLowerCase().includes(q) ||
         r.pp_number.toLowerCase().includes(q) ||
+        r.rp_number.toLowerCase().includes(q) ||
+        r.rp_date.toLowerCase().includes(q) ||
         r.branch_name.toLowerCase().includes(q) ||
         r.supplier_name.toLowerCase().includes(q)
       );
@@ -208,7 +266,7 @@
     const tbody = el('poTableBody');
     if (pageRows.length === 0) {
       tbody.innerHTML =
-        '<tr><td colspan="8" class="empty-cell">Tidak ada dokumen PO pada periode / filter yang dipilih.</td></tr>';
+        '<tr><td colspan="9" class="empty-cell">Tidak ada dokumen PO pada periode / filter yang dipilih.</td></tr>';
       return;
     }
 
@@ -226,6 +284,10 @@
           ? `<span class="doc-primary">${r.pp_number}</span><span class="doc-sub">${r.pp_date || '-'}</span>`
           : `<span class="pill pill-neutral">Belum PP</span>`;
 
+        const rpCell = r.has_rp
+          ? `<span class="doc-primary">${r.rp_date || '-'}</span><span class="doc-sub">${r.rp_number || 'Released'}</span>`
+          : `<span class="pill pill-neutral">Belum Release</span>`;
+
         return `
           <tr>
             <td>
@@ -240,11 +302,13 @@
                 <span class="step-dot ${r.has_gr ? 'done-gr' : ''}">${r.has_gr ? '✓ GR' : 'GR'}</span>
                 <span class="step-dot ${r.has_pi ? 'done-pi' : ''}">${r.has_pi ? '✓ PI' : 'PI'}</span>
                 <span class="step-dot ${r.has_pp ? 'done-pp' : ''}">${r.has_pp ? '✓ PP' : 'PP'}</span>
+                <span class="step-dot ${r.has_rp ? 'done-rp' : ''}">${r.has_rp ? '✓ RP' : 'RP'}</span>
               </div>
             </td>
             <td>${grCell}</td>
             <td>${piCell}</td>
             <td>${ppCell}</td>
+            <td>${rpCell}</td>
           </tr>
         `;
       })
@@ -255,15 +319,14 @@
     if (!data || !data.overview) return;
 
     const ov = data.overview;
-    el('sheetName').textContent = data.spreadsheetName || 'DB_AJB_Dashboard';
     el('activePeriodLabel').textContent = `${data.appliedPeriod.startDate} s/d ${data.appliedPeriod.endDate}`;
 
-    el('lastSyncAt').textContent = ov.lastSyncAt || '-';
-    const syncBadge = el('lastSyncBadge');
-    syncBadge.textContent = ov.lastSyncStatus || 'Read-Only';
-    syncBadge.className = 'pill ' + (ov.lastSyncStatus === 'Success' ? 'pill-gr' : 'pill-neutral');
+    // Render Badge Timestamp "Update Data Terakhir" yang mencolok
+    const timeInfo = formatFriendlyUpdateTimestamp(ov.lastSyncAt);
+    el('lastUpdateFormatted').textContent = timeInfo.formatted;
+    el('lastUpdateRelative').textContent = timeInfo.relative;
 
-    // KPI Cards
+    // 5 KPI Cards
     el('kpiTotalPo').textContent = ov.totalPo;
     el('kpiPoNominal').textContent = formatRupiah(ov.poNominal);
 
@@ -288,6 +351,13 @@
     el('kpiPpNominal').textContent = formatRupiah(ov.ppNominal);
     el('kpiBelumPp').textContent = ov.belumPp;
 
+    el('kpiSudahRp').textContent = ov.sudahRp;
+    el('kpiRpDenom').textContent = ov.totalPo;
+    el('kpiRpPct').textContent = `${ov.rpPct}%`;
+    el('kpiRpBar').style.width = `${ov.rpPct}%`;
+    el('kpiRpNominal').textContent = formatRupiah(ov.rpNominal);
+    el('kpiBelumRp').textContent = ov.belumRp;
+
     populateDropdownOptions(data.options || {});
 
     outletProgressData = data.outletProgress || [];
@@ -297,28 +367,29 @@
     currentPage = 1;
     renderPoTable();
 
-    // Sync History
     const syncBody = el('syncTableBody');
     const history = data.syncHistory || [];
     if (history.length === 0) {
-      syncBody.innerHTML = '<tr><td colspan="9" class="empty-cell">Belum ada riwayat sinkronisasi</td></tr>';
+      syncBody.innerHTML = '<tr><td colspan="10" class="empty-cell">Belum ada riwayat update data</td></tr>';
     } else {
       syncBody.innerHTML = history
-        .map(
-          (h) => `
-          <tr>
-            <td class="doc-primary">${h.sync_id}</td>
-            <td>${h.finished_at}</td>
-            <td>${h.period_start} &rarr; ${h.period_end}</td>
-            <td>${h.source_file || '-'}</td>
-            <td class="num">${h.total_po}</td>
-            <td class="num">${h.sudah_gr}</td>
-            <td class="num">${h.sudah_pi}</td>
-            <td class="num">${h.sudah_pp}</td>
-            <td><span class="pill ${h.status === 'Success' ? 'pill-gr' : 'pill-wait'}">${h.status}</span></td>
-          </tr>
-        `
-        )
+        .map((h) => {
+          const t = formatFriendlyUpdateTimestamp(h.finished_at);
+          return `
+            <tr>
+              <td class="doc-primary">${h.sync_id}</td>
+              <td><strong>${t.formatted}</strong></td>
+              <td>${h.period_start} &rarr; ${h.period_end}</td>
+              <td>${h.source_file || '-'}</td>
+              <td class="num">${h.total_po}</td>
+              <td class="num">${h.sudah_gr}</td>
+              <td class="num">${h.sudah_pi}</td>
+              <td class="num">${h.sudah_pp}</td>
+              <td class="num">${h.sudah_rp}</td>
+              <td><span class="pill ${h.status === 'Success' ? 'pill-gr' : 'pill-wait'}">${h.status === 'Success' ? 'Berhasil' : h.status}</span></td>
+            </tr>
+          `;
+        })
         .join('');
     }
   }
@@ -348,7 +419,7 @@
         btn.disabled = false;
         btn.textContent = 'Terapkan Filter';
         el('topLoader').classList.add('hidden');
-        alert('Gagal membaca data Spreadsheet: ' + (err.message || err));
+        alert('Gagal membaca data: ' + (err.message || err));
       })
       .getDashboardData(filters);
   }
@@ -403,7 +474,6 @@
     });
   }
 
-  // Default awal wajib Bulan Ini
   applyDatePreset('thisMonth');
   bindEvents();
   loadData();

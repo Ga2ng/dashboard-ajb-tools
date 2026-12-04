@@ -5,7 +5,7 @@
   <title>ESB Purchase Flow Monitoring</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <?!= includeHtml('public/style', 'style'); ?>
 </head>
 <body>
@@ -17,20 +17,26 @@
       <div class="brand">
         <div class="brand-dot"></div>
         <div>
-          <h1>Purchase Flow Monitoring</h1>
+          <h1>Monitoring Progres Purchase Order</h1>
           <p class="subtitle">
-            Progres Penyelesaian <strong>PO &rarr; GR &rarr; PI &rarr; PP</strong> &bull;
-            Sumber: <span id="sheetName">DB_AJB_Dashboard</span>
+            Alur Dokumen: <strong>PO &rarr; GR &rarr; PI &rarr; PP &rarr; Release Payment</strong>
           </p>
         </div>
       </div>
 
-      <div class="header-meta">
-        <div class="sync-info">
-          <span class="sync-label">Sinkronisasi Terakhir</span>
-          <strong id="lastSyncAt">Memuat...</strong>
+      <!-- Eye-Catching "Update Terakhir" Badge Card -->
+      <div class="update-banner">
+        <div class="pulse-wrap">
+          <span class="pulse-ring"></span>
+          <span class="pulse-dot"></span>
         </div>
-        <span id="lastSyncBadge" class="pill pill-neutral">Read-Only</span>
+        <div class="update-content">
+          <span class="update-kicker">UPDATE DATA TERAKHIR</span>
+          <div class="update-time-row">
+            <span id="lastUpdateFormatted" class="update-timestamp-badge">Memuat waktu...</span>
+            <span id="lastUpdateRelative" class="update-ago-pill">-</span>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -45,7 +51,7 @@
           <button type="button" class="preset-btn" data-preset="today">Hari Ini</button>
         </div>
         <div class="active-period-tag">
-          Periode Aktif: <strong id="activePeriodLabel">-</strong>
+          Periode Ditampilkan: <strong id="activePeriodLabel">-</strong>
         </div>
       </div>
 
@@ -68,15 +74,17 @@
         </div>
 
         <div class="field">
-          <label for="filterStage">Status Progres</label>
+          <label for="filterStage">Status Tahapan</label>
           <select id="filterStage">
             <option value="ALL">Semua PO</option>
-            <option value="SUDAH_GR">Sudah di-GR</option>
-            <option value="BELUM_GR">Belum di-GR</option>
-            <option value="SUDAH_PI">Sudah di-PI (Invoice)</option>
-            <option value="BELUM_PI">Belum di-PI (Invoice)</option>
-            <option value="SUDAH_PP">Sudah di-PP (Payment)</option>
-            <option value="BELUM_PP">Belum di-PP (Payment)</option>
+            <option value="SUDAH_GR">Sudah GR</option>
+            <option value="BELUM_GR">Belum GR</option>
+            <option value="SUDAH_PI">Sudah PI (Invoice)</option>
+            <option value="BELUM_PI">Belum PI (Invoice)</option>
+            <option value="SUDAH_PP">Sudah PP (Payment)</option>
+            <option value="BELUM_PP">Belum PP (Payment)</option>
+            <option value="SUDAH_RP">Sudah Release Payment</option>
+            <option value="BELUM_RP">Belum Release Payment</option>
           </select>
         </div>
 
@@ -95,11 +103,11 @@
       </div>
     </section>
 
-    <!-- 4 Executive KPI Cards (PO -> GR -> PI -> PP) -->
+    <!-- 5 Executive KPI Cards: PO -> GR -> PI -> PP -> Release Payment -->
     <section class="kpi-row">
       <div class="surface kpi-card" data-quick-stage="ALL">
         <div class="kpi-head">
-          <span class="kpi-title">Total Purchase Order (PO)</span>
+          <span class="kpi-title">1. Total PO</span>
           <span class="pill pill-slate">100%</span>
         </div>
         <div class="kpi-value" id="kpiTotalPo">0</div>
@@ -114,7 +122,7 @@
 
       <div class="surface kpi-card" data-quick-stage="SUDAH_GR">
         <div class="kpi-head">
-          <span class="kpi-title">Sudah di-GR (Goods Receipt)</span>
+          <span class="kpi-title">2. Sudah GR</span>
           <span class="pill pill-gr" id="kpiGrPct">0%</span>
         </div>
         <div class="kpi-value">
@@ -126,13 +134,13 @@
         </div>
         <div class="kpi-foot">
           <span id="kpiGrNominal">Rp 0</span>
-          <span class="pending-hint">Belum GR: <strong id="kpiBelumGr">0</strong></span>
+          <span class="pending-hint">Belum: <strong id="kpiBelumGr">0</strong></span>
         </div>
       </div>
 
       <div class="surface kpi-card" data-quick-stage="SUDAH_PI">
         <div class="kpi-head">
-          <span class="kpi-title">Sudah di-PI (Purchase Invoice)</span>
+          <span class="kpi-title">3. Sudah PI</span>
           <span class="pill pill-pi" id="kpiPiPct">0%</span>
         </div>
         <div class="kpi-value">
@@ -144,13 +152,13 @@
         </div>
         <div class="kpi-foot">
           <span id="kpiPiNominal">Rp 0</span>
-          <span class="pending-hint">Belum PI: <strong id="kpiBelumPi">0</strong></span>
+          <span class="pending-hint">Belum: <strong id="kpiBelumPi">0</strong></span>
         </div>
       </div>
 
       <div class="surface kpi-card" data-quick-stage="SUDAH_PP">
         <div class="kpi-head">
-          <span class="kpi-title">Sudah di-PP (Purchase Payment)</span>
+          <span class="kpi-title">4. Sudah PP</span>
           <span class="pill pill-pp" id="kpiPpPct">0%</span>
         </div>
         <div class="kpi-value">
@@ -162,7 +170,25 @@
         </div>
         <div class="kpi-foot">
           <span id="kpiPpNominal">Rp 0</span>
-          <span class="pending-hint">Belum PP: <strong id="kpiBelumPp">0</strong></span>
+          <span class="pending-hint">Belum: <strong id="kpiBelumPp">0</strong></span>
+        </div>
+      </div>
+
+      <div class="surface kpi-card" data-quick-stage="SUDAH_RP">
+        <div class="kpi-head">
+          <span class="kpi-title">5. Release Payment</span>
+          <span class="pill pill-rp" id="kpiRpPct">0%</span>
+        </div>
+        <div class="kpi-value">
+          <span id="kpiSudahRp">0</span>
+          <small class="kpi-denom">/ <span id="kpiRpDenom">0</span></small>
+        </div>
+        <div class="kpi-bar-track">
+          <div id="kpiRpBar" class="kpi-bar-fill fill-rp" style="width: 0%"></div>
+        </div>
+        <div class="kpi-foot">
+          <span id="kpiRpNominal">Rp 0</span>
+          <span class="pending-hint">Belum: <strong id="kpiBelumRp">0</strong></span>
         </div>
       </div>
     </section>
@@ -171,9 +197,9 @@
     <section class="surface section-card">
       <div class="section-header">
         <div>
-          <h2>Progres Penyelesaian per Outlet (<span id="outletCountLabel">16</span> Outlet)</h2>
+          <h2>Progres per Outlet (<span id="outletCountLabel">16</span> Outlet)</h2>
           <p class="section-desc">
-            Klik salah satu kartu outlet untuk memfilter tabel PO di bawah, atau klik lagi untuk menampilkan semua outlet.
+            Klik salah satu kartu outlet untuk memfilter tabel PO di bawah, atau klik kembali untuk menampilkan semua outlet.
           </p>
         </div>
 
@@ -182,10 +208,12 @@
             <span><i class="dot fill-gr"></i>GR</span>
             <span><i class="dot fill-pi"></i>PI</span>
             <span><i class="dot fill-pp"></i>PP</span>
+            <span><i class="dot fill-rp"></i>Release</span>
           </div>
           <select id="outletSort" aria-label="Urutan Outlet">
             <option value="name_asc">Urutkan: Nama Outlet (A &rarr; Z)</option>
             <option value="gr_asc">Urutkan: Progres GR Terendah</option>
+            <option value="pi_asc">Urutkan: Progres PI Terendah</option>
             <option value="pp_asc">Urutkan: Progres PP Terendah</option>
             <option value="po_desc">Urutkan: Jumlah PO Terbanyak</option>
           </select>
@@ -201,7 +229,7 @@
     <section class="surface section-card">
       <div class="section-header">
         <div>
-          <h2>Daftar Dokumen PO &amp; Status Tahapan</h2>
+          <h2>Daftar Dokumen PO &rarr; Release Payment</h2>
           <p class="section-desc" id="tableSummaryText">Menampilkan 0 dokumen PO</p>
         </div>
 
@@ -209,13 +237,13 @@
           <input
             type="search"
             id="searchInput"
-            placeholder="Cari No. PO, GR, PI, PP, Supplier, Outlet..."
+            placeholder="Cari No. PO, GR, PI, PP, Release, Supplier, Outlet..."
           />
           <select id="sortBy" aria-label="Sorting Tabel">
             <option value="date_desc">Urutkan: Tanggal PO (Terbaru)</option>
             <option value="date_asc">Urutkan: Tanggal PO (Terlama)</option>
             <option value="stage_asc">Urutkan: Belum Selesai di Atas</option>
-            <option value="stage_desc">Urutkan: Sudah Selesai (PP) di Atas</option>
+            <option value="stage_desc">Urutkan: Sudah Selesai di Atas</option>
             <option value="amount_desc">Urutkan: Nominal PO (Terbesar)</option>
             <option value="amount_asc">Urutkan: Nominal PO (Terkecil)</option>
             <option value="outlet_asc">Urutkan: Outlet (A &rarr; Z)</option>
@@ -232,14 +260,15 @@
               <th>Supplier</th>
               <th class="num">Nominal PO</th>
               <th>Tahapan</th>
-              <th>Goods Receipt (GR)</th>
-              <th>Purchase Invoice (PI)</th>
-              <th>Purchase Payment (PP)</th>
+              <th>GR (Goods Receipt)</th>
+              <th>PI (Invoice)</th>
+              <th>PP (Payment)</th>
+              <th>Release Payment</th>
             </tr>
           </thead>
           <tbody id="poTableBody">
             <tr>
-              <td colspan="8" class="empty-cell">Memuat data PO...</td>
+              <td colspan="9" class="empty-cell">Memuat data PO...</td>
             </tr>
           </tbody>
         </table>
@@ -254,26 +283,27 @@
       </div>
     </section>
 
-    <!-- Collapsible Sync History -->
+    <!-- Collapsible Update History -->
     <details class="surface sync-details">
-      <summary>Riwayat Sinkronisasi Data Terakhir</summary>
+      <summary>Riwayat Update Data Terakhir</summary>
       <div class="table-container sync-table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Sync ID</th>
-              <th>Waktu Selesai (WIB)</th>
+              <th>ID Update</th>
+              <th>Waktu Update (WIB)</th>
               <th>Periode</th>
-              <th>File Sumber</th>
+              <th>File Laporan</th>
               <th class="num">Total PO</th>
               <th class="num">GR</th>
               <th class="num">PI</th>
               <th class="num">PP</th>
+              <th class="num">Release</th>
               <th>Status</th>
             </tr>
           </thead>
           <tbody id="syncTableBody">
-            <tr><td colspan="9" class="empty-cell">Belum ada riwayat</td></tr>
+            <tr><td colspan="10" class="empty-cell">Belum ada riwayat update</td></tr>
           </tbody>
         </table>
       </div>

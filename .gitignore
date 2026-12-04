@@ -21,6 +21,8 @@ esb-gr-scraper/data/chrome-profile/
 esb-gr-scraper/data/downloads/*.xlsx
 esb-gr-scraper/data/downloads/*.xls
 esb-gr-scraper/data/downloads/*.csv
+esb-gr-scraper/data/so-exports/*
+!esb-gr-scraper/data/so-exports/.gitkeep
 esb-gr-scraper/data/logs/*.log
 *.log
 npm-debug.log*

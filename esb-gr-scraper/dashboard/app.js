@@ -1,5 +1,7 @@
 const el = (id) => document.getElementById(id);
 let activeActionCount = 0;
+let currentMode = 'po';
+let knownSoBranchSignature = '';
 
 function formatLocalYmd(dateObj) {
   const y = dateObj.getFullYear();
@@ -25,9 +27,7 @@ function applyPeriodShortcut(mode) {
   let start = new Date(now);
   let end = new Date(now);
 
-  if (mode === 'today') {
-    // start & end = hari ini
-  } else if (mode === '2days') {
+  if (mode === '2days') {
     start.setDate(now.getDate() - 1);
   } else if (mode === '3days') {
     start.setDate(now.getDate() - 2);
@@ -45,15 +45,94 @@ function applyPeriodShortcut(mode) {
   updateEsbPeriodPreview();
 }
 
+// ==================== STOCK OPNAME MONTH-END (30 / 31) LOGIC ====================
+function initSoMonthYearSelectors() {
+  const months = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+  ];
+  const now = new Date();
+  // Default ke bulan lalu (karena SO umumnya ditarik untuk penutupan akhir bulan sebelumnya)
+  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+
+  const mSel = el('soMonth');
+  months.forEach((name, idx) => {
+    const opt = document.createElement('option');
+    opt.value = String(idx + 1).padStart(2, '0');
+    opt.textContent = name;
+    if (idx === prevMonthDate.getMonth()) opt.selected = true;
+    mSel.appendChild(opt);
+  });
+
+  const ySel = el('soYear');
+  const curY = now.getFullYear();
+  for (let y = curY - 2; y <= curY + 1; y++) {
+    const opt = document.createElement('option');
+    opt.value = String(y);
+    opt.textContent = String(y);
+    if (y === prevMonthDate.getFullYear()) opt.selected = true;
+    ySel.appendChild(opt);
+  }
+
+  mSel.addEventListener('change', updateSoEndDatePreview);
+  ySel.addEventListener('change', updateSoEndDatePreview);
+  updateSoEndDatePreview();
+}
+
+function getResolvedSoEndDateYmd() {
+  const year = Number(el('soYear').value);
+  const month = Number(el('soMonth').value);
+  // Hari terakhir di bulan tersebut (otomatis 30 / 31 / 28 / 29)
+  const lastDay = new Date(year, month, 0).getDate();
+  const mm = String(month).padStart(2, '0');
+  const dd = String(lastDay).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+}
+
+function updateSoEndDatePreview() {
+  const ymd = getResolvedSoEndDateYmd();
+  const dmy = toDmyPreview(ymd);
+  el('soResolvedDateLabel').textContent = `${dmy} (Tanggal ${ymd.slice(-2)})`;
+  el('soEsbDatePreview').textContent = `${dmy} - ${dmy}`;
+}
+
+function syncSoBranchOptions(branches = []) {
+  const sig = branches.join('|');
+  if (!sig || sig === knownSoBranchSignature) return;
+  knownSoBranchSignature = sig;
+
+  const sel = el('soBranch');
+  const currentVal = sel.value || 'ALL';
+  sel.innerHTML = '<option value="ALL">Semua Branch (All)</option>';
+  branches.forEach((b) => {
+    const opt = document.createElement('option');
+    opt.value = b;
+    opt.textContent = b;
+    sel.appendChild(opt);
+  });
+  if (Array.from(sel.options).some((o) => o.value === currentVal)) {
+    sel.value = currentVal;
+  }
+}
+
+function switchMode(mode) {
+  currentMode = mode === 'so' ? 'so' : 'po';
+  el('tabModePo').classList.toggle('active', currentMode === 'po');
+  el('tabModeSo').classList.toggle('active', currentMode === 'so');
+  el('panelModePo').classList.toggle('hidden', currentMode !== 'po');
+  el('panelModeSo').classList.toggle('hidden', currentMode !== 'so');
+
+  el('activeTargetUrl').textContent =
+    currentMode === 'so'
+      ? 'https://erp.esb.co.id/stock-opname'
+      : 'https://erp.esb.co.id/report/report-po-payment';
+}
+
 function setTopLoading(active) {
   activeActionCount = Math.max(0, activeActionCount + (active ? 1 : -1));
   el('topLoadingBar').classList.toggle('hidden', activeActionCount === 0);
 }
 
-/**
- * Pembungkus setiap klik tombol agar menampilkan animasi spinner loading,
- * mencegah double-click, dan menyalakan indikator loading bar di atas layar.
- */
 async function withButtonLoading(btn, loadingText, fn) {
   if (btn.disabled) return;
   const originalHtml = btn.innerHTML;
@@ -83,17 +162,53 @@ async function callApi(path, method = 'GET', body = null) {
   return data;
 }
 
-function renderState(data) {
-  const { browser, endpoint, latestLocalExcel, runtime } = data;
+function renderSavedSoRuns(runs = []) {
+  const box = el('soRunsList');
+  if (!runs || runs.length === 0) {
+    box.innerHTML = '<div class="empty-runs">Belum ada riwayat export Stock Opname.</div>';
+    return;
+  }
 
-  // 1. Browser & Halaman Wajib
+  box.innerHTML = runs
+    .map((r) => {
+      const timeStr = new Date(r.createdAt).toLocaleString('id-ID');
+      return `
+        <div class="run-card">
+          <div class="run-info">
+            <span class="run-title">${r.filterBranch} &bull; Tanggal SO: ${r.filterDate}</span>
+            <span class="run-meta">
+              ${r.totalDocs} Dokumen SO &rarr; <strong>${r.totalItems} Baris Item</strong>
+              ${r.failedDocs > 0 ? `(${r.failedDocs} gagal)` : ''} &bull; ${timeStr}
+            </span>
+          </div>
+          <div class="run-actions">
+            <a class="btn btn-primary btn-sm" href="/api/so/download/excel?runId=${encodeURIComponent(r.runId)}">
+              &#8681; Download Excel (.xlsx)
+            </a>
+            <a class="btn btn-secondary btn-sm" href="/api/so/download/json?runId=${encodeURIComponent(r.runId)}">
+              &#8681; Download JSON (.json)
+            </a>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderState(data) {
+  const { browser, endpoint, latestLocalExcel, runtime, soRuntime, soSavedRuns } = data;
+
+  // Shared Browser CDP Status (menyesuaikan mode aktif)
   const cdpBadge = el('cdpBadge');
   if (browser.connected) {
     const tab = browser.activeTab;
-    if (tab && tab.sessionReady) {
+    const isModeReady = currentMode === 'so' ? tab?.soSessionReady : tab?.sessionReady;
+    const modeReason = currentMode === 'so' ? tab?.soReason : tab?.reason;
+
+    if (isModeReady) {
       cdpBadge.textContent = 'Ready (Login + Page OK)';
       cdpBadge.className = 'badge badge-ok';
-    } else if (tab && tab.loggedIn) {
+    } else if (tab?.loggedIn) {
       cdpBadge.textContent = 'Logged In (Pindah Page)';
       cdpBadge.className = 'badge badge-warn';
     } else {
@@ -101,7 +216,7 @@ function renderState(data) {
       cdpBadge.className = 'badge badge-warn';
     }
     el('activeTabTitle').textContent = tab ? `${tab.title || '(Tab)'} — ${tab.url}` : '-';
-    el('sessionStatus').textContent = tab ? tab.reason : 'Tidak ada tab';
+    el('sessionStatus').textContent = modeReason || 'Tidak ada tab';
   } else {
     cdpBadge.textContent = 'Disconnected';
     cdpBadge.className = 'badge badge-neutral';
@@ -109,7 +224,7 @@ function renderState(data) {
     el('sessionStatus').textContent = 'Belum terhubung ke Chrome';
   }
 
-  // 2. Endpoint & File Excel
+  // ==================== RENDER MODE 1: PURCHASE FLOW ====================
   el('endpointPreview').textContent = endpoint.urlPreview;
   el('latestExcelName').textContent = latestLocalExcel
     ? latestLocalExcel.name
@@ -131,15 +246,11 @@ function renderState(data) {
     sheetsBadge.className = endpoint.configured ? 'badge badge-warn' : 'badge badge-neutral';
   }
 
-  // 3. Automation Progress Bar & Tombol
   const pct = Number(runtime.percent || 0);
   el('scrapeMessage').textContent = runtime.message || 'Siap dijalankan';
   el('scrapePercent').textContent = `${pct}%`;
-
-  const fill = el('progressBarFill');
-  fill.style.width = `${pct}%`;
-  fill.classList.toggle('running', Boolean(runtime.isRunning));
-  el('topLoadingBar').classList.toggle('hidden', activeActionCount === 0 && !runtime.isRunning);
+  el('progressBarFill').style.width = `${pct}%`;
+  el('progressBarFill').classList.toggle('running', Boolean(runtime.isRunning));
 
   const startBtn = el('btnStartScrape');
   if (runtime.isRunning) {
@@ -163,7 +274,6 @@ function renderState(data) {
     ? 'badge badge-err'
     : 'badge badge-neutral';
 
-  // 4. Hasil Konversi & Sync
   el('lastFileBadge').textContent = runtime.lastFile || 'Belum ada file';
   const r = runtime.lastResult || {};
   el('resTotal').textContent = r.total_found ?? 0;
@@ -173,7 +283,50 @@ function renderState(data) {
   el('resNew').textContent = r.new_records ?? 0;
   el('resUpdated').textContent = r.updated_records ?? 0;
 
-  // 5. Log
+  // ==================== RENDER MODE 2: STOCK OPNAME ====================
+  if (soRuntime) {
+    syncSoBranchOptions(soRuntime.branches || []);
+    const soPct = Number(soRuntime.percent || 0);
+    el('soMessage').textContent = soRuntime.message || 'Siap';
+    el('soPercent').textContent = `${soPct}%`;
+    el('soProgressBarFill').style.width = `${soPct}%`;
+    el('soProgressBarFill').classList.toggle('running', Boolean(soRuntime.isRunning));
+
+    el('soStatTotalFound').textContent = soRuntime.totalFound ?? 0;
+    el('soStatProcessed').textContent = soRuntime.processedCount ?? 0;
+    el('soStatCurrentId').textContent = soRuntime.currentOpnameId || '-';
+
+    const soStartBtn = el('btnStartSo');
+    if (soRuntime.isRunning) {
+      soStartBtn.disabled = true;
+      soStartBtn.innerHTML = `<span class="spinner"></span><span>Memproses SO (${soRuntime.processedCount}/${soRuntime.totalFound || '?'})...</span>`;
+    } else if (activeActionCount === 0) {
+      soStartBtn.disabled = false;
+      soStartBtn.textContent = 'Mulai Scan, Export Semua Detail & Gabungkan';
+    }
+    el('btnStopSo').disabled = !soRuntime.isRunning;
+
+    const soBadge = el('soStageBadge');
+    soBadge.textContent = soRuntime.isRunning
+      ? soRuntime.stage
+      : soRuntime.stage === 'error'
+      ? 'Error'
+      : 'Idle';
+    soBadge.className = soRuntime.isRunning
+      ? 'badge badge-warn'
+      : soRuntime.stage === 'error'
+      ? 'badge badge-err'
+      : 'badge badge-neutral';
+  }
+
+  renderSavedSoRuns(soSavedRuns || []);
+
+  el('topLoadingBar').classList.toggle(
+    'hidden',
+    activeActionCount === 0 && !runtime.isRunning && !(soRuntime && soRuntime.isRunning)
+  );
+
+  // Logs
   const logList = el('logList');
   logList.innerHTML = '';
   for (const item of runtime.logs || []) {
@@ -198,7 +351,17 @@ async function refreshState() {
 }
 
 function bindActions() {
-  // Shortcut tanggal
+  // Mode Switcher
+  el('tabModePo').addEventListener('click', () => {
+    switchMode('po');
+    refreshState();
+  });
+  el('tabModeSo').addEventListener('click', () => {
+    switchMode('so');
+    refreshState();
+  });
+
+  // Shortcut tanggal PO
   document.querySelectorAll('.chip[data-shortcut]').forEach((chip) => {
     chip.addEventListener('click', () => {
       document.querySelectorAll('.chip[data-shortcut]').forEach((c) => c.classList.remove('active'));
@@ -210,10 +373,11 @@ function bindActions() {
   el('periodStart').addEventListener('change', updateEsbPeriodPreview);
   el('periodEnd').addEventListener('change', updateEsbPeriodPreview);
 
+  // Shared CDP Buttons
   el('btnLaunchChrome').addEventListener('click', (e) =>
     withButtonLoading(e.currentTarget, 'Membuka Chrome...', async () => {
       try {
-        await callApi('/api/browser/launch', 'POST');
+        await callApi('/api/browser/launch', 'POST', { mode: currentMode });
         await refreshState();
       } catch (err) {
         alert(err.message);
@@ -234,8 +398,9 @@ function bindActions() {
   );
 
   el('btnGotoReport').addEventListener('click', (e) =>
-    withButtonLoading(e.currentTarget, 'Membuka Halaman...', async () => {
+    withButtonLoading(e.currentTarget, 'Membuka Page PO...', async () => {
       try {
+        switchMode('po');
         await callApi('/api/browser/goto-report', 'POST');
         await refreshState();
       } catch (err) {
@@ -244,13 +409,11 @@ function bindActions() {
     })
   );
 
-  el('btnInspect').addEventListener('click', (e) =>
-    withButtonLoading(e.currentTarget, 'Menginspeksi...', async () => {
+  el('btnGotoSo').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Membuka Page SO...', async () => {
       try {
-        const { inspection } = await callApi('/api/browser/inspect', 'POST');
-        const box = el('inspectOutput');
-        box.textContent = JSON.stringify(inspection, null, 2);
-        box.classList.remove('hidden');
+        switchMode('so');
+        await callApi('/api/so/goto-page', 'POST');
         await refreshState();
       } catch (err) {
         alert(err.message);
@@ -263,6 +426,21 @@ function bindActions() {
       await callApi('/api/browser/disconnect', 'POST').catch(() => {});
       el('inspectOutput').classList.add('hidden');
       await refreshState();
+    })
+  );
+
+  // Mode 1: Purchase Flow Buttons
+  el('btnInspect').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Menginspeksi...', async () => {
+      try {
+        const { inspection } = await callApi('/api/browser/inspect', 'POST');
+        const box = el('inspectOutput');
+        box.textContent = JSON.stringify(inspection, null, 2);
+        box.classList.remove('hidden');
+        await refreshState();
+      } catch (err) {
+        alert(err.message);
+      }
     })
   );
 
@@ -279,7 +457,7 @@ function bindActions() {
   );
 
   el('btnImportLatestExcel').addEventListener('click', (e) =>
-    withButtonLoading(e.currentTarget, 'Konversi & Sync Excel...', async () => {
+    withButtonLoading(e.currentTarget, 'Konversi & Sync...', async () => {
       try {
         await callApi('/api/sheets/import-latest-excel', 'POST');
         await refreshState();
@@ -312,8 +490,43 @@ function bindActions() {
       await refreshState();
     })
   );
+
+  // Mode 2: Stock Opname Buttons
+  el('btnScanSoBranches').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Scanning...', async () => {
+      try {
+        await callApi('/api/so/scan-branches', 'POST');
+        await refreshState();
+      } catch (err) {
+        alert(err.message);
+      }
+    })
+  );
+
+  el('btnStartSo').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Memulai SO...', async () => {
+      try {
+        await callApi('/api/so/start', 'POST', {
+          opnameDate: getResolvedSoEndDateYmd(),
+          branch: el('soBranch').value
+        });
+        await refreshState();
+      } catch (err) {
+        alert(err.message);
+        await refreshState();
+      }
+    })
+  );
+
+  el('btnStopSo').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Menghentikan...', async () => {
+      await callApi('/api/so/stop', 'POST').catch(() => {});
+      await refreshState();
+    })
+  );
 }
 
+initSoMonthYearSelectors();
 applyPeriodShortcut('mtd');
 bindActions();
 refreshState();

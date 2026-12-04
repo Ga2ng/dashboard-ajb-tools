@@ -30,7 +30,6 @@ body {
   padding: 24px;
 }
 
-/* Global indeterminate top loading bar */
 .top-loading-bar {
   position: fixed;
   top: 0;
@@ -70,8 +69,8 @@ body {
 }
 
 .topbar {
-  max-width: 1180px;
-  margin: 0 auto 20px;
+  max-width: 1200px;
+  margin: 0 auto 16px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -87,9 +86,57 @@ body {
   font-size: 0.88rem;
 }
 
-.grid {
-  max-width: 1180px;
+/* Mode Switcher */
+.mode-switcher {
+  max-width: 1200px;
+  margin: 0 auto 16px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  background: #e2e8f0;
+  padding: 5px;
+  border-radius: 10px;
+}
+
+.mode-tab {
+  border: none;
+  border-radius: 7px;
+  padding: 10px 16px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  background: transparent;
+  color: #475569;
+  transition: all 0.15s ease;
+}
+
+.mode-tab.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.container-wrap {
+  max-width: 1200px;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cdp-grid {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.cdp-actions {
+  margin-top: 0 !important;
+}
+
+.grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
   gap: 16px;
@@ -170,7 +217,7 @@ body {
 }
 
 .truncate {
-  max-width: 320px;
+  max-width: 380px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -231,6 +278,19 @@ body {
   gap: 12px;
 }
 
+.full-col {
+  grid-column: 1 / -1;
+}
+
+.inline-select-btn {
+  display: flex;
+  gap: 8px;
+}
+
+.inline-select-btn select {
+  flex: 1;
+}
+
 label {
   display: flex;
   flex-direction: column;
@@ -240,11 +300,14 @@ label {
   font-weight: 600;
 }
 
-input[type='date'] {
+input[type='date'],
+select {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  background: #fff;
+  color: var(--text);
 }
 
 .progress-wrap {
@@ -300,15 +363,21 @@ input[type='date'] {
   border: none;
   border-radius: 6px;
   padding: 8px 13px;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
+  text-decoration: none;
   transition: opacity 0.15s ease, background 0.15s ease;
 }
 
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 0.78rem;
 }
 
 .btn-primary {
@@ -342,6 +411,10 @@ input[type='date'] {
   gap: 10px;
 }
 
+.stats-6 {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
 .stat-box {
   background: #f8fafc;
   border: 1px solid var(--border);
@@ -350,15 +423,6 @@ input[type='date'] {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.stat-box.stat-danger {
-  background: #fef2f2;
-  border-color: #fecaca;
-}
-
-.stat-box.stat-danger strong {
-  color: #b91c1c;
 }
 
 .stat-box.stat-ok {
@@ -376,7 +440,64 @@ input[type='date'] {
 }
 
 .stat-box strong {
-  font-size: 1.35rem;
+  font-size: 1.3rem;
+}
+
+.stat-code {
+  font-size: 0.98rem !important;
+  word-break: break-all;
+}
+
+/* Saved SO Runs Download List */
+.runs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.run-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.run-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+
+.run-title {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.run-meta {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.run-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.empty-runs {
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.84rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
 }
 
 .code-preview {
@@ -395,7 +516,7 @@ input[type='date'] {
 
 .log-list {
   list-style: none;
-  max-height: 240px;
+  max-height: 220px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ESB PO-GR Automation — Localhost Control</title>
+  <title>ESB Local Automation Hub — Purchase Flow &amp; Stock Opname</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -11,190 +11,301 @@
 
   <header class="topbar">
     <div>
-      <h1>ESB PO &rarr; GR Automation Panel</h1>
+      <h1>ESB Local Automation Hub</h1>
       <p class="subtitle">
-        Alur wajib: <strong>Run Chrome &rarr; Login ESB &rarr; Halaman Report PO Payment &rarr; Auto Download Excel &rarr; Sync Spreadsheet</strong>
+        Koneksi CDP tunggal untuk <strong>Purchase Flow (PO &rarr; PP)</strong> &amp; <strong>Stock Opname Merger (Excel + JSON)</strong>
       </p>
     </div>
     <span id="serverBadge" class="badge badge-ok">Localhost Ready</span>
   </header>
 
-  <main class="grid">
-    <!-- 1. Browser Connection & Mandatory Page -->
-    <section class="card">
+  <!-- Mode Switcher -->
+  <nav class="mode-switcher">
+    <button type="button" id="tabModePo" class="mode-tab active" data-mode="po">
+      Purchase Flow (PO &rarr; GR &rarr; PI &rarr; PP)
+    </button>
+    <button type="button" id="tabModeSo" class="mode-tab" data-mode="so">
+      Stock Opname (Export Detail, JSON &amp; Merge 1 Excel)
+    </button>
+  </nav>
+
+  <main class="container-wrap">
+    <!-- Shared Browser CDP Card -->
+    <section class="card card-full">
       <div class="card-header">
-        <h2>1. Koneksi Chrome &amp; Halaman Wajib ESB</h2>
+        <h2>Koneksi Chrome Desktop (CDP Shared)</h2>
         <span id="cdpBadge" class="badge badge-neutral">Disconnected</span>
       </div>
 
-      <div class="kv-list">
-        <div class="kv">
-          <span>URL Wajib</span>
-          <code>https://erp.esb.co.id/report/report-po-payment</code>
+      <div class="cdp-grid">
+        <div class="kv-list">
+          <div class="kv">
+            <span>Target URL Mode Aktif</span>
+            <code id="activeTargetUrl">https://erp.esb.co.id/report/report-po-payment</code>
+          </div>
+          <div class="kv">
+            <span>Tab Chrome Aktif</span>
+            <span id="activeTabTitle" class="truncate">-</span>
+          </div>
+          <div class="kv">
+            <span>Status Sesi &amp; Halaman</span>
+            <strong id="sessionStatus">Belum terhubung</strong>
+          </div>
         </div>
-        <div class="kv">
-          <span>Tab Aktif</span>
-          <span id="activeTabTitle" class="truncate">-</span>
-        </div>
-        <div class="kv">
-          <span>Status Login &amp; Halaman</span>
-          <strong id="sessionStatus">Belum terhubung</strong>
-        </div>
-      </div>
 
-      <div class="btn-row">
-        <button id="btnLaunchChrome" class="btn btn-secondary" type="button">
-          Buka Chrome (CDP)
-        </button>
-        <button id="btnConnect" class="btn btn-primary" type="button">
-          Connect
-        </button>
-        <button id="btnGotoReport" class="btn btn-outline" type="button">
-          Ke Halaman Report
-        </button>
-        <button id="btnInspect" class="btn btn-outline" type="button">
-          Inspeksi Halaman &amp; Queue
-        </button>
-        <button id="btnDisconnect" class="btn btn-outline" type="button">
-          Disconnect
-        </button>
-      </div>
-      <pre id="inspectOutput" class="code-preview hidden"></pre>
-    </section>
-
-    <!-- 2. Google Sheets & Direct Excel Import -->
-    <section class="card">
-      <div class="card-header">
-        <h2>2. Koneksi Spreadsheet &amp; Import Excel</h2>
-        <span id="sheetsBadge" class="badge badge-neutral">Belum Diuji</span>
-      </div>
-
-      <div class="kv-list">
-        <div class="kv">
-          <span>Endpoint Apps Script</span>
-          <code id="endpointPreview">-</code>
-        </div>
-        <div class="kv">
-          <span>Status Sinkronisasi</span>
-          <span id="syncStatusText">Belum diuji</span>
-        </div>
-        <div class="kv">
-          <span>File Excel Lokal Terbaru</span>
-          <code id="latestExcelName">-</code>
-        </div>
-        <div class="kv">
-          <span>Pesan Error</span>
-          <span id="syncErrorText" class="text-danger">-</span>
-        </div>
-      </div>
-
-      <div class="btn-row">
-        <button id="btnPingSheets" class="btn btn-primary" type="button">
-          Test Ping Endpoint
-        </button>
-        <button id="btnImportLatestExcel" class="btn btn-secondary" type="button">
-          Auto-Konversi &amp; Sync Excel Terbaru
-        </button>
-      </div>
-    </section>
-
-    <!-- 3. Automation Period & Queue Control -->
-    <section class="card">
-      <div class="card-header">
-        <h2>3. Penarikan Report PO-GR (Auto Queue &rarr; Excel &rarr; Sheets)</h2>
-        <span id="scrapeStageBadge" class="badge badge-neutral">Idle</span>
-      </div>
-
-      <div>
-        <span class="shortcut-label">Shortcut Periode Cepat:</span>
-        <div class="shortcut-row">
-          <button type="button" class="chip" data-shortcut="today">Hari Ini</button>
-          <button type="button" class="chip" data-shortcut="2days">Kemarin &amp; Hari Ini</button>
-          <button type="button" class="chip" data-shortcut="3days">3 Hari Terakhir</button>
-          <button type="button" class="chip" data-shortcut="7days">7 Hari Terakhir</button>
-          <button type="button" class="chip active" data-shortcut="mtd">Bulan Ini (MTD)</button>
-          <button type="button" class="chip" data-shortcut="lastmonth">Bulan Lalu</button>
-        </div>
-      </div>
-
-      <div class="form-row">
-        <label>
-          Dari Tanggal PO
-          <input type="date" id="periodStart" />
-        </label>
-        <label>
-          Sampai Tanggal PO
-          <input type="date" id="periodEnd" />
-        </label>
-      </div>
-
-      <div class="kv-list">
-        <div class="kv">
-          <span>Format Input ESB (`#popaymentreport-reportdate`)</span>
-          <code id="esbPeriodPreview">-</code>
-        </div>
-      </div>
-
-      <!-- Progress Bar Real-Time -->
-      <div class="progress-wrap">
-        <div class="progress-meta">
-          <span id="scrapeMessage">Siap dijalankan</span>
-          <strong id="scrapePercent">0%</strong>
-        </div>
-        <div class="progress-track">
-          <div id="progressBarFill" class="progress-fill" style="width: 0%"></div>
-        </div>
-      </div>
-
-      <div class="btn-row">
-        <button id="btnStartScrape" class="btn btn-primary" type="button">
-          Download Report, Queue &amp; Sync Otomatis
-        </button>
-        <button id="btnStopScrape" class="btn btn-danger" type="button" disabled>
-          Stop
-        </button>
-      </div>
-    </section>
-
-    <!-- 4. Hasil Monitoring PO vs GR -->
-    <section class="card">
-      <div class="card-header">
-        <h2>4. Ringkasan Hasil Konversi &amp; Sync</h2>
-        <span id="lastFileBadge" class="badge badge-neutral">-</span>
-      </div>
-
-      <div class="stats-grid">
-        <div class="stat-box">
-          <span class="stat-label">Total PO</span>
-          <strong id="resTotal">0</strong>
-        </div>
-        <div class="stat-box stat-ok">
-          <span class="stat-label">Sudah GR</span>
-          <strong id="resSudahGr">0</strong>
-        </div>
-        <div class="stat-box stat-ok">
-          <span class="stat-label">Sudah PI</span>
-          <strong id="resSudahPi">0</strong>
-        </div>
-        <div class="stat-box stat-ok">
-          <span class="stat-label">Sudah PP</span>
-          <strong id="resSudahPp">0</strong>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">Baru Masuk</span>
-          <strong id="resNew">0</strong>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">Diperbarui</span>
-          <strong id="resUpdated">0</strong>
+        <div class="btn-row cdp-actions">
+          <button id="btnLaunchChrome" class="btn btn-secondary" type="button">
+            Buka Chrome (CDP)
+          </button>
+          <button id="btnConnect" class="btn btn-primary" type="button">
+            Connect CDP
+          </button>
+          <button id="btnGotoReport" class="btn btn-outline" type="button">
+            Ke Page Purchase Flow
+          </button>
+          <button id="btnGotoSo" class="btn btn-outline" type="button">
+            Ke Page Stock Opname
+          </button>
+          <button id="btnDisconnect" class="btn btn-outline" type="button">
+            Disconnect
+          </button>
         </div>
       </div>
     </section>
 
-    <!-- 5. Activity Log -->
+    <!-- ==================== PANEL MODE 1: PURCHASE FLOW ==================== -->
+    <div id="panelModePo" class="grid">
+      <section class="card">
+        <div class="card-header">
+          <h2>1. Koneksi Spreadsheet &amp; Import Excel PO</h2>
+          <span id="sheetsBadge" class="badge badge-neutral">Belum Diuji</span>
+        </div>
+
+        <div class="kv-list">
+          <div class="kv">
+            <span>Endpoint Apps Script</span>
+            <code id="endpointPreview">-</code>
+          </div>
+          <div class="kv">
+            <span>Status Sinkronisasi</span>
+            <span id="syncStatusText">Belum diuji</span>
+          </div>
+          <div class="kv">
+            <span>File Excel PO Terbaru</span>
+            <code id="latestExcelName">-</code>
+          </div>
+          <div class="kv">
+            <span>Pesan Error</span>
+            <span id="syncErrorText" class="text-danger">-</span>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnPingSheets" class="btn btn-primary" type="button">
+            Test Ping Endpoint
+          </button>
+          <button id="btnImportLatestExcel" class="btn btn-secondary" type="button">
+            Auto-Konversi &amp; Sync Excel Terbaru
+          </button>
+          <button id="btnInspect" class="btn btn-outline" type="button">
+            Inspeksi Queue PO
+          </button>
+        </div>
+        <pre id="inspectOutput" class="code-preview hidden"></pre>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>2. Penarikan Purchase Flow Report</h2>
+          <span id="scrapeStageBadge" class="badge badge-neutral">Idle</span>
+        </div>
+
+        <div>
+          <span class="shortcut-label">Shortcut Periode Cepat:</span>
+          <div class="shortcut-row">
+            <button type="button" class="chip" data-shortcut="today">Hari Ini</button>
+            <button type="button" class="chip" data-shortcut="2days">Kemarin &amp; Hari Ini</button>
+            <button type="button" class="chip" data-shortcut="3days">3 Hari Terakhir</button>
+            <button type="button" class="chip" data-shortcut="7days">7 Hari Terakhir</button>
+            <button type="button" class="chip active" data-shortcut="mtd">Bulan Ini (MTD)</button>
+            <button type="button" class="chip" data-shortcut="lastmonth">Bulan Lalu</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label>
+            Dari Tanggal PO
+            <input type="date" id="periodStart" />
+          </label>
+          <label>
+            Sampai Tanggal PO
+            <input type="date" id="periodEnd" />
+          </label>
+        </div>
+
+        <div class="kv-list">
+          <div class="kv">
+            <span>Format Input ESB (`#popaymentreport-reportdate`)</span>
+            <code id="esbPeriodPreview">-</code>
+          </div>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-meta">
+            <span id="scrapeMessage">Siap dijalankan</span>
+            <strong id="scrapePercent">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div id="progressBarFill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnStartScrape" class="btn btn-primary" type="button">
+            Download Report, Queue &amp; Sync Otomatis
+          </button>
+          <button id="btnStopScrape" class="btn btn-danger" type="button" disabled>
+            Stop
+          </button>
+        </div>
+      </section>
+
+      <section class="card card-full">
+        <div class="card-header">
+          <h2>3. Ringkasan Hasil Purchase Flow</h2>
+          <span id="lastFileBadge" class="badge badge-neutral">-</span>
+        </div>
+
+        <div class="stats-grid stats-6">
+          <div class="stat-box">
+            <span class="stat-label">Total PO</span>
+            <strong id="resTotal">0</strong>
+          </div>
+          <div class="stat-box stat-ok">
+            <span class="stat-label">Sudah GR</span>
+            <strong id="resSudahGr">0</strong>
+          </div>
+          <div class="stat-box stat-ok">
+            <span class="stat-label">Sudah PI</span>
+            <strong id="resSudahPi">0</strong>
+          </div>
+          <div class="stat-box stat-ok">
+            <span class="stat-label">Sudah PP</span>
+            <strong id="resSudahPp">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Baru Masuk</span>
+            <strong id="resNew">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Diperbarui</span>
+            <strong id="resUpdated">0</strong>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PANEL MODE 2: STOCK OPNAME ==================== -->
+    <div id="panelModeSo" class="grid hidden">
+      <section class="card">
+        <div class="card-header">
+          <h2>1. Filter Tanggal Akhir Bulan (30/31) &amp; Branch SO</h2>
+          <span id="soStageBadge" class="badge badge-neutral">Idle</span>
+        </div>
+
+        <div class="form-row">
+          <label>
+            Bulan Stock Opname
+            <select id="soMonth"></select>
+          </label>
+          <label>
+            Tahun Stock Opname
+            <select id="soYear"></select>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label class="full-col">
+            Pilih Branch / Outlet
+            <div class="inline-select-btn">
+              <select id="soBranch">
+                <option value="ALL">Semua Branch (All)</option>
+              </select>
+              <button id="btnScanSoBranches" class="btn btn-outline" type="button" title="Ambil daftar branch langsung dari halaman Stock Opname ESB">
+                Scan Branch ESB
+              </button>
+            </div>
+          </label>
+        </div>
+
+        <div class="kv-list">
+          <div class="kv">
+            <span>Tanggal Akhir Bulan Otomatis</span>
+            <strong id="soResolvedDateLabel">-</strong>
+          </div>
+          <div class="kv">
+            <span>Format Input ESB (`#trstockopnameheadform-stockopnamedate`)</span>
+            <code id="soEsbDatePreview">-</code>
+          </div>
+          <div class="kv">
+            <span>Mode Buka Detail</span>
+            <span>Tab Baru Otomatis (Filter utama tidak ter-reset)</span>
+          </div>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-meta">
+            <span id="soMessage">Siap menjalankan Stock Opname scraper</span>
+            <strong id="soPercent">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div id="soProgressBarFill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnStartSo" class="btn btn-primary" type="button">
+            Mulai Scan, Export Semua Detail &amp; Gabungkan
+          </button>
+          <button id="btnStopSo" class="btn btn-danger" type="button" disabled>
+            Stop
+          </button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>2. Progress &amp; Hasil Download Gabungan (Excel &amp; JSON)</h2>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">Total Dokumen SO Ditemukan</span>
+            <strong id="soStatTotalFound">0</strong>
+          </div>
+          <div class="stat-box stat-ok">
+            <span class="stat-label">Selesai Diproses</span>
+            <strong id="soStatProcessed">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Dokumen Aktif</span>
+            <strong id="soStatCurrentId" class="stat-code">-</strong>
+          </div>
+        </div>
+
+        <div>
+          <span class="shortcut-label">Daftar File Hasil Gabungan (Siap Didownload Kapan Saja):</span>
+          <div id="soRunsList" class="runs-list">
+            <div class="empty-runs">Belum ada riwayat export Stock Opname.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Shared Activity Log -->
     <section class="card card-full">
       <div class="card-header">
-        <h2>5. Activity Log</h2>
+        <h2>Activity Log</h2>
       </div>
       <ul id="logList" class="log-list"></ul>
     </section>

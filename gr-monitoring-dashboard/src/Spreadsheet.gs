@@ -33,12 +33,12 @@ function buildSummarySheetLayout(ss) {
   summarySheet.clearContents();
 
   const topMetrics = [
-    ['RINGKASAN PROGRES PO -> GR -> PI -> PP (SELURUH PERIODE)', 'NILAI'],
+    ['RINGKASAN PROGRES PO -> GR -> PI -> PP -> RELEASE PAYMENT', 'NILAI'],
     ['Total Dokumen PO Tersimpan', '=COUNTA(PO_FLOW_DATA!A2:A)'],
     ['PO Sudah GR (Goods Receipt)', '=COUNTIF(PO_FLOW_DATA!H2:H, "SUDAH")'],
     ['PO Sudah PI (Purchase Invoice)', '=COUNTIF(PO_FLOW_DATA!L2:L, "SUDAH")'],
     ['PO Sudah PP (Purchase Payment)', '=COUNTIF(PO_FLOW_DATA!P2:P, "SUDAH")'],
-    ['PO Belum GR', '=COUNTIF(PO_FLOW_DATA!H2:H, "BELUM")'],
+    ['PO Sudah Release Payment', '=COUNTIF(PO_FLOW_DATA!T2:T, "SUDAH")'],
     ['Total Nominal PO', '=SUM(PO_FLOW_DATA!F2:F)']
   ];
   summarySheet.getRange(1, 1, topMetrics.length, 2).setValues(topMetrics);
@@ -54,7 +54,9 @@ function buildSummarySheetLayout(ss) {
     'SUDAH_PI',
     '%_PI',
     'SUDAH_PP',
-    '%_PP'
+    '%_PP',
+    'SUDAH_RELEASE',
+    '%_RELEASE'
   ];
   summarySheet.getRange(outletHeaderRow, 1, 1, outletHeaders.length).setValues([outletHeaders]);
   summarySheet.getRange(outletHeaderRow, 1, 1, outletHeaders.length).setFontWeight('bold');
@@ -70,7 +72,9 @@ function buildSummarySheetLayout(ss) {
       '=COUNTIFS(PO_FLOW_DATA!$C$2:$C, B' + r + ', PO_FLOW_DATA!$L$2:$L, "SUDAH")',
       '=IF(C' + r + '=0, 0, ROUND(F' + r + '/C' + r + '*100, 1))',
       '=COUNTIFS(PO_FLOW_DATA!$C$2:$C, B' + r + ', PO_FLOW_DATA!$P$2:$P, "SUDAH")',
-      '=IF(C' + r + '=0, 0, ROUND(H' + r + '/C' + r + '*100, 1))'
+      '=IF(C' + r + '=0, 0, ROUND(H' + r + '/C' + r + '*100, 1))',
+      '=COUNTIFS(PO_FLOW_DATA!$C$2:$C, B' + r + ', PO_FLOW_DATA!$T$2:$T, "SUDAH")',
+      '=IF(C' + r + '=0, 0, ROUND(J' + r + '/C' + r + '*100, 1))'
     ];
   });
 
@@ -108,9 +112,6 @@ function ensureAllSheets(ss) {
   return { poSheet, summarySheet, logSheet, rawSheet };
 }
 
-/**
- * Membersihkan sheet lama / prototipe (GR_DATA, PO_GR_DATA) dan mereset database ke struktur baru yang rapi.
- */
 function resetAndInitCleanDatabase() {
   const lock = LockService.getScriptLock();
   lock.waitLock(28000);
@@ -118,7 +119,6 @@ function resetAndInitCleanDatabase() {
     const ss = getTargetSpreadsheet();
     ss.setSpreadsheetTimeZone('Asia/Jakarta');
 
-    // Buat/pastikan sheet baru ada lebih dulu sebelum menghapus sheet lama
     const { poSheet, logSheet, rawSheet } = ensureAllSheets(ss);
 
     poSheet.clearContents();
@@ -138,7 +138,6 @@ function resetAndInitCleanDatabase() {
     rawSheet.clearContents();
     buildSummarySheetLayout(ss);
 
-    // Hapus tab warisan tahap awal agar workbook bersih
     const legacyNames = ['GR_DATA', 'PO_GR_DATA', 'Sheet1'];
     for (let i = 0; i < legacyNames.length; i++) {
       const old = ss.getSheetByName(legacyNames[i]);
@@ -147,7 +146,6 @@ function resetAndInitCleanDatabase() {
       }
     }
 
-    // Urutkan posisi tab: SUMMARY -> PO_FLOW_DATA -> SYNC_LOG -> RAW_LAST_EXPORT
     ss.setActiveSheet(ss.getSheetByName(APP_CONFIG.SHEETS.SUMMARY));
     ss.moveActiveSheet(1);
     ss.setActiveSheet(poSheet);
@@ -201,7 +199,7 @@ function writeRawExportSnapshot(rawSheet, rawExport) {
     ['Purchase Flow Report (Last Raw Import)', meta.sourceFileName || ''],
     ['Generated At (ESB)', meta.generatedAt || ''],
     ['Period (ESB)', meta.periodText || ''],
-    ['Synced At (WIB)', nowWibString()]
+    ['Updated At (WIB)', nowWibString()]
   ].map(function (r) {
     const padded = r.slice();
     while (padded.length < colCount) padded.push('');
@@ -214,13 +212,9 @@ function writeRawExportSnapshot(rawSheet, rawExport) {
   rawSheet.setFrozenRows(5);
 }
 
-/**
- * Format kolom tanggal & nomor dokumen sebagai Plain Text ('@') agar Google Sheets
- * tidak mengubah string YYYY-MM-DD menjadi objek Date yang bergeser timezone.
- */
 function ensureTextFormatOnPoColumns(poSheet, startRow, rowCount) {
   if (rowCount <= 0) return;
-  const textColIndices = [1, 2, 5, 9, 10, 13, 14, 17, 18, 20, 23];
+  const textColIndices = [1, 2, 5, 9, 10, 13, 14, 17, 18, 21, 22, 24, 27];
   for (let i = 0; i < textColIndices.length; i++) {
     poSheet.getRange(startRow, textColIndices[i], rowCount, 1).setNumberFormat('@');
   }
@@ -247,7 +241,7 @@ function processSyncBatch(payload) {
       writeRawExportSnapshot(rawSheet, payload.raw_export);
     }
 
-    const numCols = APP_CONFIG.PO_FLOW_HEADERS.length; // 23 kolom
+    const numCols = APP_CONFIG.PO_FLOW_HEADERS.length; // 27 kolom
     const lastRow = poSheet.getLastRow();
     const existingRows =
       lastRow >= 2 ? poSheet.getRange(2, 1, lastRow - 1, numCols).getValues() : [];
@@ -259,7 +253,8 @@ function processSyncBatch(payload) {
       r[9] = formatDateYmd(r[9]);
       r[13] = formatDateYmd(r[13]);
       r[17] = formatDateYmd(r[17]);
-      r[22] = String(r[22] || '');
+      r[21] = formatDateYmd(r[21]);
+      r[26] = String(r[26] || '');
       const key = buildPoUniqueKey(r[2], r[0]);
       keyToIndex[key] = i;
     }
@@ -284,22 +279,37 @@ function processSyncBatch(payload) {
       const supplierName = String(rec.supplier_name || '-').trim();
       const prNumber = String(rec.pr_number || '').trim();
       const poTotal = Number(rec.po_total || 0);
-      const flowStage = String(rec.flow_stage || 'BELUM_GR').trim();
 
-      const isGr = String(rec.is_gr || (rec.gr_number ? 'SUDAH' : 'BELUM')).trim();
       const grNumber = String(rec.gr_number || '').trim();
       const grDate = formatDateYmd(rec.gr_date);
       const grTotal = Number(rec.gr_total || 0);
+      const hasGr = Boolean(grNumber) || String(rec.is_gr || '') === 'SUDAH';
+      const isGr = hasGr ? 'SUDAH' : 'BELUM';
 
-      const isPi = String(rec.is_pi || (rec.pi_number ? 'SUDAH' : 'BELUM')).trim();
       const piNumber = String(rec.pi_number || '').trim();
       const piDate = formatDateYmd(rec.pi_date);
       const piTotal = Number(rec.pi_total || 0);
+      const hasPi = Boolean(piNumber) || String(rec.is_pi || '') === 'SUDAH';
+      const isPi = hasPi ? 'SUDAH' : 'BELUM';
 
-      const isPp = String(rec.is_pp || (rec.pp_number ? 'SUDAH' : 'BELUM')).trim();
       const ppNumber = String(rec.pp_number || '').trim();
       const ppDate = formatDateYmd(rec.pp_date);
       const ppTotal = Number(rec.pp_total || 0);
+      const hasPp = Boolean(ppNumber) || String(rec.is_pp || '') === 'SUDAH';
+      const isPp = hasPp ? 'SUDAH' : 'BELUM';
+
+      const rpNumber = String(rec.rp_number || '').trim();
+      const rpDate = formatDateYmd(rec.rp_date);
+      const rpTotal = Number(rec.rp_total || 0);
+      const hasRp =
+        Boolean(rpNumber) || Boolean(rpDate) || String(rec.is_rp || '') === 'SUDAH';
+      const isRp = hasRp ? 'SUDAH' : 'BELUM';
+
+      let flowStage = 'PO';
+      if (hasRp) flowStage = 'RP';
+      else if (hasPp) flowStage = 'PP';
+      else if (hasPi) flowStage = 'PI';
+      else if (hasGr) flowStage = 'GR';
 
       const retNumber = String(rec.return_number || '').trim();
       const retTotal = Number(rec.return_total || 0);
@@ -325,6 +335,10 @@ function processSyncBatch(payload) {
         ppNumber,
         ppDate,
         ppTotal,
+        isRp,
+        rpNumber,
+        rpDate,
+        rpTotal,
         retNumber,
         retTotal,
         recSourceFile,
@@ -348,10 +362,14 @@ function processSyncBatch(payload) {
           String(cur[12] || '') !== piNumber ||
           String(cur[15] || '') !== isPp ||
           String(cur[16] || '') !== ppNumber ||
+          String(cur[19] || '') !== isRp ||
+          String(cur[20] || '') !== rpNumber ||
+          String(cur[21] || '') !== rpDate ||
           Number(cur[5] || 0) !== poTotal ||
           Number(cur[10] || 0) !== grTotal ||
           Number(cur[14] || 0) !== piTotal ||
-          Number(cur[18] || 0) !== ppTotal;
+          Number(cur[18] || 0) !== ppTotal ||
+          Number(cur[22] || 0) !== rpTotal;
 
         if (changed) {
           existingRows[existIdx] = rowArr;
@@ -387,6 +405,7 @@ function processSyncBatch(payload) {
       sudahGr: Number(stats.sudahGrCount || 0),
       sudahPi: Number(stats.sudahPiCount || 0),
       sudahPp: Number(stats.sudahPpCount || 0),
+      sudahRp: Number(stats.sudahRpCount || 0),
       newRecords: newCount,
       updatedRecords: updatedCount,
       unchangedRecords: unchangedCount,
@@ -417,6 +436,7 @@ function processSyncBatch(payload) {
         sudahGr: 0,
         sudahPi: 0,
         sudahPp: 0,
+        sudahRp: 0,
         newRecords: 0,
         updatedRecords: 0,
         unchangedRecords: 0,
@@ -431,7 +451,7 @@ function processSyncBatch(payload) {
 }
 
 function upsertSyncLog(logSheet, entry) {
-  const numCols = APP_CONFIG.SYNC_HEADERS.length; // 15 kolom
+  const numCols = APP_CONFIG.SYNC_HEADERS.length; // 16 kolom
   const lastRow = logSheet.getLastRow();
   if (lastRow >= 2) {
     const ids = logSheet.getRange(2, 1, lastRow - 1, 1).getValues();
@@ -452,11 +472,12 @@ function upsertSyncLog(logSheet, entry) {
             entry.sudahGr || Number(cur[7] || 0),
             entry.sudahPi || Number(cur[8] || 0),
             entry.sudahPp || Number(cur[9] || 0),
-            Number(cur[10] || 0) + entry.newRecords,
-            Number(cur[11] || 0) + entry.updatedRecords,
-            Number(cur[12] || 0) + entry.unchangedRecords,
+            entry.sudahRp || Number(cur[10] || 0),
+            Number(cur[11] || 0) + entry.newRecords,
+            Number(cur[12] || 0) + entry.updatedRecords,
+            Number(cur[13] || 0) + entry.unchangedRecords,
             entry.status,
-            entry.errorMessage || String(cur[14] || '')
+            entry.errorMessage || String(cur[15] || '')
           ]
         ]);
         return;
@@ -478,6 +499,7 @@ function upsertSyncLog(logSheet, entry) {
       entry.sudahGr,
       entry.sudahPi,
       entry.sudahPp,
+      entry.sudahRp,
       entry.newRecords,
       entry.updatedRecords,
       entry.unchangedRecords,

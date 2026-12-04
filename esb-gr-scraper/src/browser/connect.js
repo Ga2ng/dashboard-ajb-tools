@@ -7,6 +7,7 @@ const settings = require('../../config/settings.json');
 
 const ENV_PATH = path.resolve(__dirname, '../../.env');
 const DEFAULT_REPORT_URL = 'https://erp.esb.co.id/report/report-po-payment';
+const DEFAULT_SO_URL = 'https://erp.esb.co.id/stock-opname';
 
 let browserInstance = null;
 
@@ -19,6 +20,11 @@ function getReportUrl() {
   return (process.env.ESB_REPORT_URL || DEFAULT_REPORT_URL).trim();
 }
 
+function getStockOpnameUrl() {
+  reloadEnv();
+  return (process.env.ESB_SO_URL || DEFAULT_SO_URL).trim();
+}
+
 function getCdpUrl() {
   reloadEnv();
   const url = (process.env.CDP_URL || 'http://127.0.0.1:9222').trim();
@@ -29,7 +35,7 @@ function getCdpUrl() {
   return url;
 }
 
-function launchChrome() {
+function launchChrome(initialMode = 'po') {
   reloadEnv();
   const chromePath =
     process.env.CHROME_EXECUTABLE_PATH ||
@@ -44,7 +50,7 @@ function launchChrome() {
 
   const cdpUrl = new URL(getCdpUrl());
   const port = cdpUrl.port || '9222';
-  const targetUrl = getReportUrl();
+  const targetUrl = initialMode === 'so' ? getStockOpnameUrl() : getReportUrl();
 
   const child = spawn(
     chromePath,
@@ -83,13 +89,19 @@ async function evaluateSessionState(page) {
         onReportPage: false,
         hasPeriodInput: false,
         sessionReady: false,
-        reason: 'Tab masih kosong — silakan buka & login ke https://erp.esb.co.id/report/report-po-payment'
+        onStockOpnamePage: false,
+        hasSoDateInput: false,
+        soSessionReady: false,
+        reason: 'Tab masih kosong — silakan buka & login ke https://erp.esb.co.id',
+        soReason: 'Tab masih kosong — silakan buka & login ke https://erp.esb.co.id/stock-opname'
       };
     }
 
     const lowerUrl = url.toLowerCase();
     const isEsbDomain = lowerUrl.includes('erp.esb.co.id') || lowerUrl.includes('esb.co.id');
     const onReportPage = lowerUrl.includes('/report/report-po-payment');
+    const onStockOpnamePage =
+      lowerUrl.includes('/stock-opname') && !lowerUrl.includes('/stock-opname/view');
 
     const loginSelectors = settings.selectors?.loginIndicators || ["input[type='password']"];
     let hasLoginForm = false;
@@ -116,7 +128,11 @@ async function evaluateSessionState(page) {
         onReportPage: false,
         hasPeriodInput: false,
         sessionReady: false,
-        reason: 'Tab aktif bukan erp.esb.co.id — silakan buka & login ESB terlebih dahulu'
+        onStockOpnamePage: false,
+        hasSoDateInput: false,
+        soSessionReady: false,
+        reason: 'Tab aktif bukan erp.esb.co.id — silakan buka & login ESB terlebih dahulu',
+        soReason: 'Tab aktif bukan erp.esb.co.id — silakan buka & login ESB terlebih dahulu'
       };
     }
 
@@ -129,7 +145,11 @@ async function evaluateSessionState(page) {
         onReportPage: false,
         hasPeriodInput: false,
         sessionReady: false,
-        reason: 'Belum login ESB — silakan login manual di Chrome terlebih dahulu'
+        onStockOpnamePage: false,
+        hasSoDateInput: false,
+        soSessionReady: false,
+        reason: 'Belum login ESB — silakan login manual di Chrome terlebih dahulu',
+        soReason: 'Belum login ESB — silakan login manual di Chrome terlebih dahulu'
       };
     }
 
@@ -137,31 +157,35 @@ async function evaluateSessionState(page) {
     const hasPeriodInput =
       onReportPage && (await page.locator(periodSel).count().catch(() => 0)) > 0;
 
-    if (!onReportPage) {
-      return {
-        url,
-        title,
-        isEsbDomain: true,
-        loggedIn: true,
-        onReportPage: false,
-        hasPeriodInput: false,
-        sessionReady: false,
-        reason:
-          'Sudah login ESB, namun belum di halaman /report/report-po-payment. Klik "Ke Halaman Report".'
-      };
-    }
+    const hasSoDateInput =
+      onStockOpnamePage &&
+      (await page.locator('#trstockopnameheadform-stockopnamedate').count().catch(() => 0)) > 0;
+
+    const poReason = !onReportPage
+      ? 'Sudah login ESB, namun belum di halaman /report/report-po-payment. Klik "Ke Halaman Report PO".'
+      : hasPeriodInput
+      ? 'Siap! Sudah login & berada di halaman Report PO Payment'
+      : 'Berada di /report/report-po-payment tetapi input periode belum terlihat';
+
+    const soReason = !onStockOpnamePage
+      ? 'Sudah login ESB, namun belum di halaman /stock-opname. Klik "Ke Halaman Stock Opname".'
+      : hasSoDateInput
+      ? 'Siap! Sudah login & berada di halaman Stock Opname'
+      : 'Berada di /stock-opname tetapi filter tanggal #trstockopnameheadform-stockopnamedate belum terlihat';
 
     return {
       url,
       title,
       isEsbDomain: true,
       loggedIn: true,
-      onReportPage: true,
+      onReportPage,
       hasPeriodInput,
-      sessionReady: hasPeriodInput,
-      reason: hasPeriodInput
-        ? 'Siap! Sudah login & berada di halaman Report PO Payment'
-        : 'Berada di /report/report-po-payment tetapi input periode belum terlihat'
+      sessionReady: onReportPage && hasPeriodInput,
+      onStockOpnamePage,
+      hasSoDateInput,
+      soSessionReady: onStockOpnamePage && hasSoDateInput,
+      reason: poReason,
+      soReason
     };
   } catch (err) {
     return {
@@ -172,12 +196,16 @@ async function evaluateSessionState(page) {
       onReportPage: false,
       hasPeriodInput: false,
       sessionReady: false,
-      reason: `Gagal memeriksa halaman: ${err.message}`
+      onStockOpnamePage: false,
+      hasSoDateInput: false,
+      soSessionReady: false,
+      reason: `Gagal memeriksa halaman: ${err.message}`,
+      soReason: `Gagal memeriksa halaman: ${err.message}`
     };
   }
 }
 
-function pickBestPage(contexts) {
+function pickBestPage(contexts, preferMode = null) {
   const allPages = [];
   for (const ctx of contexts) {
     for (const p of ctx.pages()) {
@@ -186,10 +214,29 @@ function pickBestPage(contexts) {
   }
   if (allPages.length === 0) return { allPages, selected: null };
 
-  const reportPage = allPages.find((p) =>
-    p.url().toLowerCase().includes('/report/report-po-payment')
-  );
-  if (reportPage) return { allPages, selected: reportPage };
+  if (preferMode === 'so') {
+    const soPage = allPages.find((p) => {
+      const u = p.url().toLowerCase();
+      return u.includes('/stock-opname') && !u.includes('/stock-opname/view');
+    });
+    if (soPage) return { allPages, selected: soPage };
+  }
+
+  if (preferMode === 'po') {
+    const poPage = allPages.find((p) =>
+      p.url().toLowerCase().includes('/report/report-po-payment')
+    );
+    if (poPage) return { allPages, selected: poPage };
+  }
+
+  const exactTarget = allPages.find((p) => {
+    const u = p.url().toLowerCase();
+    return (
+      u.includes('/report/report-po-payment') ||
+      (u.includes('/stock-opname') && !u.includes('/stock-opname/view'))
+    );
+  });
+  if (exactTarget) return { allPages, selected: exactTarget };
 
   const esbPage = allPages.find((p) => p.url().toLowerCase().includes('erp.esb.co.id'));
   if (esbPage) return { allPages, selected: esbPage };
@@ -216,8 +263,19 @@ async function connectBrowser() {
 }
 
 async function navigateToReportPage() {
-  const page = getActivePage();
+  const page = getActivePage('po');
   const targetUrl = getReportUrl();
+  await page.goto(targetUrl, {
+    waitUntil: 'domcontentloaded',
+    timeout: settings.pageTimeoutMs || 45000
+  });
+  await page.bringToFront().catch(() => {});
+  return evaluateSessionState(page);
+}
+
+async function navigateToStockOpnamePage() {
+  const page = getActivePage('so');
+  const targetUrl = getStockOpnameUrl();
   await page.goto(targetUrl, {
     waitUntil: 'domcontentloaded',
     timeout: settings.pageTimeoutMs || 45000
@@ -244,6 +302,7 @@ async function getBrowserStatus() {
       connected: false,
       cdpUrl,
       reportUrl: getReportUrl(),
+      stockOpnameUrl: getStockOpnameUrl(),
       tabCount: 0,
       activeTab: null
     };
@@ -257,16 +316,17 @@ async function getBrowserStatus() {
     connected: true,
     cdpUrl,
     reportUrl: getReportUrl(),
+    stockOpnameUrl: getStockOpnameUrl(),
     tabCount: allPages.length,
     activeTab
   };
 }
 
-function getActivePage() {
+function getActivePage(preferMode = null) {
   if (!browserInstance || !browserInstance.isConnected()) {
     throw new Error('Browser belum terhubung. Klik tombol Connect terlebih dahulu.');
   }
-  const { selected } = pickBestPage(browserInstance.contexts());
+  const { selected } = pickBestPage(browserInstance.contexts(), preferMode);
   if (!selected) {
     throw new Error('Tidak ada tab yang terbuka di Chrome.');
   }
@@ -280,6 +340,8 @@ module.exports = {
   getActivePage,
   launchChrome,
   navigateToReportPage,
+  navigateToStockOpnamePage,
   evaluateSessionState,
-  getReportUrl
+  getReportUrl,
+  getStockOpnameUrl
 };
