@@ -238,13 +238,13 @@
 
             <div class="outlet-pending-actions">
               <button type="button" class="op-chip ${o.belum_gr > 0 ? 'has-pending-gr' : ''} ${isSelected && el('filterStage').value === 'BELUM_GR' ? 'active' : ''}" data-op-branch="${o.branch_name}" data-op-stage="BELUM_GR" title="Filter Pending GR at ${o.branch_name}">
-                No GR: ${o.belum_gr}
+                Pending GR: ${o.belum_gr}
               </button>
               <button type="button" class="op-chip ${o.belum_pi > 0 ? 'has-pending-pi' : ''} ${isSelected && el('filterStage').value === 'BELUM_PI' ? 'active' : ''}" data-op-branch="${o.branch_name}" data-op-stage="BELUM_PI" title="Filter Pending PI at ${o.branch_name}">
-                No PI: ${o.belum_pi}
+                Pending PI: ${o.belum_pi}
               </button>
               <button type="button" class="op-chip ${o.belum_rp > 0 ? 'has-pending-rp' : ''} ${isSelected && el('filterStage').value === 'BELUM_RP' ? 'active' : ''}" data-op-branch="${o.branch_name}" data-op-stage="BELUM_RP" title="Filter Pending Release at ${o.branch_name}">
-                No RP: ${o.belum_rp}
+                Pending RP: ${o.belum_rp}
               </button>
             </div>
           </div>
