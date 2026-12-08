@@ -5,6 +5,12 @@ const APP_CONFIG = {
     SYNC_LOG: 'SYNC_LOG',
     RAW_LAST_EXPORT: 'RAW_LAST_EXPORT'
   },
+  CENTRAL_SHEETS: {
+    PO_FLOW_DATA: 'CENTRAL_PO_FLOW_DATA',
+    SUMMARY: 'CENTRAL_SUMMARY',
+    SYNC_LOG: 'CENTRAL_SYNC_LOG',
+    RAW_LAST_EXPORT: 'CENTRAL_RAW_LAST_EXPORT'
+  },
   KNOWN_OUTLETS: [
     'CIAMSO REST AREA',
     'HALAMAN 78',
@@ -50,7 +56,8 @@ const APP_CONFIG = {
     'RETURN_NUMBER',   // 23 (X)
     'RETURN_TOTAL',    // 24 (Y)
     'SOURCE_FILE',     // 25 (Z)
-    'UPDATED_AT'       // 26 (AA)
+    'UPDATED_AT',      // 26 (AA)
+    'REPORT_AT'        // 27 (AB) Waktu laporan ESB dibuat; mencegah data lama menimpa data baru
   ],
   SYNC_HEADERS: [
     'SYNC_ID',
@@ -68,9 +75,23 @@ const APP_CONFIG = {
     'UPDATED_RECORDS',
     'UNCHANGED_RECORDS',
     'STATUS',
-    'ERROR_MESSAGE'
+    'ERROR_MESSAGE',
+    'TRIGGER'          // DASHBOARD = tombol di localhost:3000, SCRIPT = proses lain
   ]
 };
+
+function normalizeScope(scope) {
+  return String(scope || '').trim().toLowerCase() === 'central' ? 'central' : 'outlet';
+}
+
+function getScopeConfig(scope) {
+  const s = normalizeScope(scope);
+  return {
+    scope: s,
+    sheets: s === 'central' ? APP_CONFIG.CENTRAL_SHEETS : APP_CONFIG.SHEETS,
+    knownBranches: s === 'central' ? [] : APP_CONFIG.KNOWN_OUTLETS
+  };
+}
 
 function getTargetSpreadsheet() {
   const props = PropertiesService.getScriptProperties();
@@ -100,7 +121,8 @@ function isValidApiToken(incomingToken) {
 function setupProject() {
   const ss = getTargetSpreadsheet();
   ss.setSpreadsheetTimeZone('Asia/Jakarta');
-  ensureAllSheets(ss);
+  ensureAllSheets(ss, 'outlet');
+  ensureAllSheets(ss, 'central');
 
   const props = PropertiesService.getScriptProperties();
   let token = props.getProperty('API_TOKEN');
@@ -109,5 +131,5 @@ function setupProject() {
     props.setProperty('API_TOKEN', token);
   }
 
-  Logger.log('Setup berhasil untuk Spreadsheet: ' + ss.getName());
+  Logger.log('Setup Outlet & Central berhasil untuk Spreadsheet: ' + ss.getName());
 }

@@ -2,7 +2,7 @@ function doGet() {
   const template = createTemplateCompat('public/index', 'index');
   return template
     .evaluate()
-    .setTitle('ESB Purchase Flow Monitoring — Manager Dashboard')
+    .setTitle('ESB Purchase Flow Monitoring — Outlet & Central')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -22,24 +22,55 @@ function doPost(e) {
     const action = payload.action || 'sync';
 
     if (action === 'ping') {
+      const scope = normalizeScope(payload.scope || payload.profile);
       const ss = getTargetSpreadsheet();
-      ensureAllSheets(ss);
+      ensureAllSheets(ss, scope);
       return jsonResponse({
         ok: true,
-        message: 'Endpoint Apps Script aktif dan terhubung ke Spreadsheet',
+        scope: scope,
+        message: 'Endpoint Apps Script aktif (' + scope.toUpperCase() + ') dan terhubung ke Spreadsheet',
         spreadsheet_name: ss.getName(),
         server_time: nowWibString()
       });
     }
 
     if (action === 'reset_database') {
-      return jsonResponse(resetAndInitCleanDatabase());
+      const scope = normalizeScope(payload.scope || payload.profile);
+      return jsonResponse(resetAndInitCleanDatabase(scope));
     }
 
     if (action === 'dashboard_preview') {
       return jsonResponse({
         ok: true,
         data: getDashboardData(payload.filters || {})
+      });
+    }
+
+    if (action === 'addon_compare') {
+      return jsonResponse(addonRunCentralComparison(payload.params || {}));
+    }
+
+    if (action === 'inspect_sheet') {
+      const ss = getTargetSpreadsheet();
+      const sheetNames = ss.getSheets().map(function (s) {
+        return { name: s.getName(), rows: s.getLastRow(), cols: s.getLastColumn() };
+      });
+      const targetName = payload.sheet_name || '';
+      let sample = [];
+      if (targetName) {
+        const sh = ss.getSheetByName(targetName);
+        if (sh && sh.getLastRow() > 0 && sh.getLastColumn() > 0) {
+          const maxR = Math.min(sh.getLastRow(), Number(payload.max_rows || 35));
+          const maxC = Math.min(sh.getLastColumn(), Number(payload.max_cols || 30));
+          sample = sh.getRange(1, 1, maxR, maxC).getDisplayValues();
+        }
+      }
+      return jsonResponse({
+        ok: true,
+        spreadsheet_id: ss.getId(),
+        spreadsheet_name: ss.getName(),
+        sheets: sheetNames,
+        sample: sample
       });
     }
 

@@ -9,25 +9,45 @@ const ENV_PATH = path.resolve(__dirname, '../../.env');
 const DEFAULT_REPORT_URL = 'https://erp.esb.co.id/report/report-po-payment';
 const DEFAULT_SO_URL = 'https://erp.esb.co.id/stock-opname';
 
-let browserInstance = null;
+const browserInstances = {
+  outlet: null,
+  central: null
+};
+
+function normalizeProfile(profile) {
+  return String(profile || '').toLowerCase() === 'central' ? 'central' : 'outlet';
+}
 
 function reloadEnv() {
   dotenv.config({ path: ENV_PATH, override: true });
 }
 
-function getReportUrl() {
+function getReportUrl(profile = 'outlet') {
   reloadEnv();
+  const p = normalizeProfile(profile);
+  if (p === 'central' && process.env.ESB_REPORT_URL_CENTRAL) {
+    return process.env.ESB_REPORT_URL_CENTRAL.trim();
+  }
   return (process.env.ESB_REPORT_URL || DEFAULT_REPORT_URL).trim();
 }
 
-function getStockOpnameUrl() {
+function getStockOpnameUrl(profile = 'outlet') {
   reloadEnv();
+  const p = normalizeProfile(profile);
+  if (p === 'central' && process.env.ESB_SO_URL_CENTRAL) {
+    return process.env.ESB_SO_URL_CENTRAL.trim();
+  }
   return (process.env.ESB_SO_URL || DEFAULT_SO_URL).trim();
 }
 
-function getCdpUrl() {
+function getCdpUrl(profile = 'outlet') {
   reloadEnv();
-  const url = (process.env.CDP_URL || 'http://127.0.0.1:9222').trim();
+  const p = normalizeProfile(profile);
+  const raw =
+    p === 'central'
+      ? process.env.CDP_URL_CENTRAL || 'http://127.0.0.1:9223'
+      : process.env.CDP_URL || 'http://127.0.0.1:9222';
+  const url = raw.trim();
   const parsed = new URL(url);
   if (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') {
     throw new Error('Keamanan: CDP_URL hanya boleh mengarah ke localhost / 127.0.0.1');
@@ -35,8 +55,17 @@ function getCdpUrl() {
   return url;
 }
 
-function launchChrome(initialMode = 'po') {
+function getChromeProfileDir(profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  return path.resolve(
+    __dirname,
+    p === 'central' ? '../../data/chrome-profile-central' : '../../data/chrome-profile'
+  );
+}
+
+function launchChrome(initialMode = 'po', profile = 'outlet') {
   reloadEnv();
+  const p = normalizeProfile(profile);
   const chromePath =
     process.env.CHROME_EXECUTABLE_PATH ||
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
@@ -45,12 +74,12 @@ function launchChrome(initialMode = 'po') {
     throw new Error(`Chrome tidak ditemukan di: ${chromePath}. Periksa CHROME_EXECUTABLE_PATH di .env`);
   }
 
-  const profileDir = path.resolve(__dirname, '../../data/chrome-profile');
+  const profileDir = getChromeProfileDir(p);
   fs.mkdirSync(profileDir, { recursive: true });
 
-  const cdpUrl = new URL(getCdpUrl());
-  const port = cdpUrl.port || '9222';
-  const targetUrl = initialMode === 'so' ? getStockOpnameUrl() : getReportUrl();
+  const cdpUrl = new URL(getCdpUrl(p));
+  const port = cdpUrl.port || (p === 'central' ? '9223' : '9222');
+  const targetUrl = initialMode === 'so' ? getStockOpnameUrl(p) : getReportUrl(p);
 
   const child = spawn(
     chromePath,
@@ -69,6 +98,7 @@ function launchChrome(initialMode = 'po') {
 
   return {
     launched: true,
+    profile: p,
     port,
     profileDir,
     targetUrl
@@ -247,24 +277,27 @@ function pickBestPage(contexts, preferMode = null) {
   return { allPages, selected: nonBlank || allPages[0] };
 }
 
-async function connectBrowser() {
-  const cdpUrl = getCdpUrl();
+async function connectBrowser(profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  const cdpUrl = getCdpUrl(p);
 
-  if (browserInstance && browserInstance.isConnected()) {
-    return getBrowserStatus();
+  if (browserInstances[p] && browserInstances[p].isConnected()) {
+    return getBrowserStatus(p);
   }
 
-  browserInstance = await chromium.connectOverCDP(cdpUrl, { timeout: 8000 });
-  browserInstance.on('disconnected', () => {
-    browserInstance = null;
+  const instance = await chromium.connectOverCDP(cdpUrl, { timeout: 8000 });
+  instance.on('disconnected', () => {
+    browserInstances[p] = null;
   });
+  browserInstances[p] = instance;
 
-  return getBrowserStatus();
+  return getBrowserStatus(p);
 }
 
-async function navigateToReportPage() {
-  const page = getActivePage('po');
-  const targetUrl = getReportUrl();
+async function navigateToReportPage(profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  const page = getActivePage('po', p);
+  const targetUrl = getReportUrl(p);
   await page.goto(targetUrl, {
     waitUntil: 'domcontentloaded',
     timeout: settings.pageTimeoutMs || 45000
@@ -273,9 +306,10 @@ async function navigateToReportPage() {
   return evaluateSessionState(page);
 }
 
-async function navigateToStockOpnamePage() {
-  const page = getActivePage('so');
-  const targetUrl = getStockOpnameUrl();
+async function navigateToStockOpnamePage(profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  const page = getActivePage('so', p);
+  const targetUrl = getStockOpnameUrl(p);
   await page.goto(targetUrl, {
     waitUntil: 'domcontentloaded',
     timeout: settings.pageTimeoutMs || 45000
@@ -284,56 +318,66 @@ async function navigateToStockOpnamePage() {
   return evaluateSessionState(page);
 }
 
-async function disconnectBrowser() {
-  if (browserInstance) {
+async function disconnectBrowser(profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  if (browserInstances[p]) {
     try {
-      await browserInstance.close();
+      await browserInstances[p].close();
     } catch (_) {}
-    browserInstance = null;
+    browserInstances[p] = null;
   }
-  return { connected: false };
+  return { connected: false, profile: p };
 }
 
-async function getBrowserStatus() {
-  const cdpUrl = getCdpUrl();
-  if (!browserInstance || !browserInstance.isConnected()) {
-    browserInstance = null;
+async function getBrowserStatus(profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  const cdpUrl = getCdpUrl(p);
+  const instance = browserInstances[p];
+  if (!instance || !instance.isConnected()) {
+    browserInstances[p] = null;
     return {
+      profile: p,
       connected: false,
       cdpUrl,
-      reportUrl: getReportUrl(),
-      stockOpnameUrl: getStockOpnameUrl(),
+      reportUrl: getReportUrl(p),
+      stockOpnameUrl: getStockOpnameUrl(p),
       tabCount: 0,
       activeTab: null
     };
   }
 
-  const contexts = browserInstance.contexts();
+  const contexts = instance.contexts();
   const { allPages, selected } = pickBestPage(contexts);
   const activeTab = selected ? await evaluateSessionState(selected) : null;
 
   return {
+    profile: p,
     connected: true,
     cdpUrl,
-    reportUrl: getReportUrl(),
-    stockOpnameUrl: getStockOpnameUrl(),
+    reportUrl: getReportUrl(p),
+    stockOpnameUrl: getStockOpnameUrl(p),
     tabCount: allPages.length,
     activeTab
   };
 }
 
-function getActivePage(preferMode = null) {
-  if (!browserInstance || !browserInstance.isConnected()) {
-    throw new Error('Browser belum terhubung. Klik tombol Connect terlebih dahulu.');
+function getActivePage(preferMode = null, profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  const instance = browserInstances[p];
+  if (!instance || !instance.isConnected()) {
+    throw new Error(
+      `Browser ${p.toUpperCase()} belum terhubung (${getCdpUrl(p)}). Klik tombol Connect CDP terlebih dahulu.`
+    );
   }
-  const { selected } = pickBestPage(browserInstance.contexts(), preferMode);
+  const { selected } = pickBestPage(instance.contexts(), preferMode);
   if (!selected) {
-    throw new Error('Tidak ada tab yang terbuka di Chrome.');
+    throw new Error(`Tidak ada tab yang terbuka di Chrome ${p.toUpperCase()}.`);
   }
   return selected;
 }
 
 module.exports = {
+  normalizeProfile,
   connectBrowser,
   disconnectBrowser,
   getBrowserStatus,
@@ -343,5 +387,6 @@ module.exports = {
   navigateToStockOpnamePage,
   evaluateSessionState,
   getReportUrl,
-  getStockOpnameUrl
+  getStockOpnameUrl,
+  getCdpUrl
 };

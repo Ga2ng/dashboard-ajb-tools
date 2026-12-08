@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESB Central Tools</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #0f766e;
+      --primary-hover: #115e59;
+      --accent: #2563eb;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+      --warn-bg: #ffedd5;
+      --warn-text: #9a3412;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.45;
+      padding: 12px;
+    }
+
+    .header {
+      margin-bottom: 12px;
+    }
+
+    .header h1 {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .header p {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #e2e8f0;
+      padding: 4px;
+      border-radius: 9px;
+      margin-bottom: 12px;
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 8px 6px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .hidden { display: none !important; }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #334155;
+    }
+
+    select, input[type="text"], input[type="number"] {
+      width: 100%;
+      height: 34px;
+      padding: 0 9px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-family: inherit;
+      font-size: 12.5px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+    }
+
+    select:focus, input:focus {
+      border-color: var(--primary);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: #334155;
+      cursor: pointer;
+    }
+
+    .btn {
+      width: 100%;
+      height: 36px;
+      border: none;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: opacity 0.15s ease, background 0.15s ease;
+    }
+
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-accent:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-outline {
+      background: #fff;
+      color: var(--text);
+      border: 1px solid var(--border);
+      height: 30px;
+      font-size: 11.5px;
+      width: auto;
+      padding: 0 9px;
+    }
+    .btn-outline:hover:not(:disabled) { background: #f8fafc; }
+
+    .btn-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .status-box {
+      padding: 9px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+    }
+
+    .status-ok { background: var(--ok-bg); color: var(--ok-text); border-color: #86efac; }
+    .status-err { background: var(--err-bg); color: var(--err-text); border-color: #fca5a5; }
+    .status-warn { background: var(--warn-bg); color: var(--warn-text); border-color: #fdba74; }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .stat-pill {
+      padding: 7px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .stat-pill span { font-size: 10.5px; color: var(--muted); }
+    .stat-pill strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+    .stat-pill.bad strong { color: #b91c1c; }
+    .stat-pill.warn strong { color: #c2410c; }
+    .stat-pill.ok strong { color: #15803d; }
+
+    .sheet-list {
+      max-height: 290px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: #fcfcfd;
+    }
+
+    .sheet-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #f1f5f9;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .sheet-item:hover { border-color: #cbd5e1; }
+
+    .sheet-item-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .sheet-name {
+      font-weight: 600;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sheet-meta {
+      font-size: 10.5px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .spinner {
+      width: 13px;
+      height: 13px;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.65s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>ESB Central Tools</h1>
+    <p id="spreadsheetTitle">Memuat daftar sheet...</p>
+  </div>
+
+  <div class="tabs">
+    <button type="button" id="tabCompare" class="tab-btn active" data-tab="compare">
+      Analisa Banding
+    </button>
+    <button type="button" id="tabExport" class="tab-btn" data-tab="export">
+      Download Excel / JSON
+    </button>
+  </div>
+
+  <!-- ==================== TAB 1: ANALISA BANDING ==================== -->
+  <div id="panelCompare">
+    <div class="card">
+      <div class="field">
+        <label for="selExcelSheet">1. Pilih Sheet Excel Central (yang akan diaudit)</label>
+        <select id="selExcelSheet"></select>
+      </div>
+
+      <div class="field">
+        <label for="selRawSheet">2. Pilih Sheet Pembanding (Raw ESB)</label>
+        <select id="selRawSheet"></select>
+      </div>
+
+      <div class="field">
+        <label for="inpOutputName">3. Nama Sheet Output Baru (opsional)</label>
+        <input type="text" id="inpOutputName" placeholder="Otomatis: BANDING_<Sheet>_<Tanggal>" />
+      </div>
+
+      <div class="field">
+        <label for="inpTolerance">Toleransi Selisih Pembulatan (Rp)</label>
+        <input type="number" id="inpTolerance" value="10" min="0" step="1" />
+      </div>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="chkIncludeMissing" checked />
+        <span>Tampilkan juga GR di ESB Raw yang belum ada di Excel</span>
+      </label>
+
+      <button type="button" id="btnRunCompare" class="btn btn-primary">
+        Analisa Banding &amp; Buat Sheet Baru
+      </button>
+    </div>
+
+    <div id="compareResultBox" class="card hidden">
+      <div id="compareStatusBanner" class="status-box status-ok"></div>
+      <div class="stat-grid">
+        <div class="stat-pill ok">
+          <span>Cocok (OK)</span>
+          <strong id="stCocok">0</strong>
+        </div>
+        <div class="stat-pill bad">
+          <span>Harga Beda (Selisih)</span>
+          <strong id="stHargaBeda">0</strong>
+        </div>
+        <div class="stat-pill bad">
+          <span>GR Tidak Ada di ESB</span>
+          <strong id="stNoEsb">0</strong>
+        </div>
+        <div class="stat-pill warn">
+          <span>GR ESB Belum di Excel</span>
+          <strong id="stNoExcel">0</strong>
+        </div>
+      </div>
+
+      <div class="btn-grid-2">
+        <button type="button" id="btnQuickDownloadResultXlsx" class="btn btn-primary">
+          Download .XLSX
+        </button>
+        <button type="button" id="btnQuickDownloadResultJson" class="btn btn-accent">
+          Download .JSON
+        </button>
+      </div>
+    </div>
+
+    <div id="compareErrorBox" class="status-box status-err hidden"></div>
+  </div>
+
+  <!-- ==================== TAB 2: DOWNLOAD SINGLE / MULTI SHEET ==================== -->
+  <div id="panelExport" class="hidden">
+    <div class="card">
+      <div class="btn-row" style="justify-content: space-between; align-items: center;">
+        <strong style="font-size: 12px;">Pilih 1 atau Beberapa Sheet:</strong>
+        <div class="btn-row">
+          <button type="button" id="btnSelectAll" class="btn btn-outline">Semua</button>
+          <button type="button" id="btnSelectNone" class="btn btn-outline">Reset</button>
+          <button type="button" id="btnRefreshSheets" class="btn btn-outline">Refresh</button>
+        </div>
+      </div>
+
+      <div id="exportSheetList" class="sheet-list">
+        <div style="padding: 12px; text-align: center; color: #64748b;">Memuat daftar sheet...</div>
+      </div>
+
+      <div style="font-size: 11.5px; color: #475569;">
+        Terpilih: <strong id="selectedSheetCount">0</strong> sheet
+      </div>
+
+      <div class="btn-grid-2">
+        <button type="button" id="btnDownloadXlsx" class="btn btn-primary">
+          Download Excel (.xlsx)
+        </button>
+        <button type="button" id="btnDownloadJson" class="btn btn-accent">
+          Download JSON (.json)
+        </button>
+      </div>
+    </div>
+
+    <div id="exportStatusBox" class="status-box hidden"></div>
+  </div>
+
+  <script>
+    const INITIAL_TAB = '<?= initialTab ?>';
+    let allSheets = [];
+    let lastOutputSheetName = '';
+
+    const el = (id) => document.getElementById(id);
+
+    function switchTab(tab) {
+      const isExport = tab === 'export';
+      el('tabCompare').classList.toggle('active', !isExport);
+      el('tabExport').classList.toggle('active', isExport);
+      el('panelCompare').classList.toggle('hidden', isExport);
+      el('panelExport').classList.toggle('hidden', !isExport);
+    }
+
+    function updateSelectedCount() {
+      const checked = document.querySelectorAll('.chk-export-sheet:checked').length;
+      el('selectedSheetCount').textContent = checked;
+    }
+
+    function renderSheetsUI(info) {
+      allSheets = info.sheets || [];
+      el('spreadsheetTitle').textContent = `${info.spreadsheetName} (${allSheets.length} sheet)`;
+
+      const excelSel = el('selExcelSheet');
+      const rawSel = el('selRawSheet');
+      const prevExcel = excelSel.value;
+      const prevRaw = rawSel.value;
+
+      excelSel.innerHTML = '';
+      rawSel.innerHTML = '';
+
+      allSheets.forEach((s) => {
+        const opt1 = document.createElement('option');
+        opt1.value = s.name;
+        opt1.textContent = `${s.name} (${s.rows} baris)`;
+        excelSel.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = s.name;
+        opt2.textContent = `${s.name} (${s.rows} baris)`;
+        rawSel.appendChild(opt2);
+      });
+
+      // Default pembanding: CENTRAL_RAW_LAST_EXPORT
+      if (prevRaw && allSheets.some((s) => s.name === prevRaw)) {
+        rawSel.value = prevRaw;
+      } else if (allSheets.some((s) => s.name === 'CENTRAL_RAW_LAST_EXPORT')) {
+        rawSel.value = 'CENTRAL_RAW_LAST_EXPORT';
+      }
+
+      // Default Excel Central: active sheet jika bukan sheet sistem, atau example_excel
+      const systemNames = new Set([
+        'SUMMARY', 'PO_FLOW_DATA', 'SYNC_LOG', 'RAW_LAST_EXPORT',
+        'CENTRAL_SUMMARY', 'CENTRAL_PO_FLOW_DATA', 'CENTRAL_SYNC_LOG', 'CENTRAL_RAW_LAST_EXPORT'
+      ]);
+      if (prevExcel && allSheets.some((s) => s.name === prevExcel)) {
+        excelSel.value = prevExcel;
+      } else if (info.activeSheetName && !systemNames.has(info.activeSheetName)) {
+        excelSel.value = info.activeSheetName;
+      } else if (allSheets.some((s) => s.name === 'example_excel')) {
+        excelSel.value = 'example_excel';
+      }
+
+      // Render checkbox list untuk Tab Download
+      const listBox = el('exportSheetList');
+      listBox.innerHTML = allSheets
+        .map((s) => {
+          const checked = s.isActive ? 'checked' : '';
+          return `
+            <label class="sheet-item">
+              <div class="sheet-item-left">
+                <input type="checkbox" class="chk-export-sheet" value="${s.name.replace(/"/g, '&quot;')}" ${checked} />
+                <span class="sheet-name" title="${s.name}">${s.name}</span>
+              </div>
+              <span class="sheet-meta">${s.rows}x${s.cols}</span>
+            </label>
+          `;
+        })
+        .join('');
+
+      listBox.querySelectorAll('.chk-export-sheet').forEach((chk) => {
+        chk.addEventListener('change', updateSelectedCount);
+      });
+      updateSelectedCount();
+    }
+
+    function loadSheetsList() {
+      google.script.run
+        .withSuccessHandler(renderSheetsUI)
+        .withFailureHandler((err) => {
+          el('spreadsheetTitle').textContent = 'Gagal memuat sheet: ' + (err.message || err);
+        })
+        .addonGetSheetsList();
+    }
+
+    function triggerBlobDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+        a.remove();
+      }, 1500);
+    }
+
+    function sanitizeSheetTabName(name) {
+      return String(name || 'Sheet')
+        .replace(/[:\\/?*\[\]]/g, '_')
+        .slice(0, 31);
+    }
+
+    function convertSheetRowsToJsonObjects(sheetObj) {
+      const rows = sheetObj.data || [];
+      if (rows.length === 0) return [];
+
+      // Cari baris header (mendukung sheet hasil banding di baris 11 atau raw export di baris 5)
+      let headerIdx = 0;
+      for (let i = 0; i < Math.min(15, rows.length); i++) {
+        const first = String(rows[i][0] || '').trim().toUpperCase();
+        if (first === 'STATUS_AUDIT' || first === 'BRANCH NAME' || first === 'PO_NUMBER') {
+          headerIdx = i;
+          break;
+        }
+      }
+
+      const headers = rows[headerIdx].map((h, idx) => String(h || '').trim() || `COL_${idx + 1}`);
+      const out = [];
+      for (let r = headerIdx + 1; r < rows.length; r++) {
+        const row = rows[r];
+        const hasAny = row.some((c) => c !== '' && c !== null && c !== undefined);
+        if (!hasAny) continue;
+        const obj = {};
+        for (let c = 0; c < headers.length; c++) {
+          obj[headers[c]] = row[c] !== undefined ? row[c] : '';
+        }
+        out.push(obj);
+      }
+      return out;
+    }
+
+    function runExportSheets(sheetNames, format, btnEl, statusEl) {
+      if (!sheetNames || sheetNames.length === 0) {
+        statusEl.textContent = 'Pilih minimal 1 sheet terlebih dahulu.';
+        statusEl.className = 'status-box status-warn';
+        statusEl.classList.remove('hidden');
+        return;
+      }
+
+      const origText = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<span class="spinner"></span>Menyiapkan...';
+      statusEl.classList.add('hidden');
+
+      google.script.run
+        .withSuccessHandler((res) => {
+          btnEl.disabled = false;
+          btnEl.textContent = origText;
+
+          const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+          const baseName =
+            res.sheets.length === 1
+              ? res.sheets[0].name.replace(/[^A-Za-z0-9_-]/g, '_')
+              : `${res.spreadsheetName.replace(/[^A-Za-z0-9_-]/g, '_')}_${res.sheets.length}Sheets`;
+
+          if (format === 'xlsx') {
+            if (typeof XLSX === 'undefined') {
+              statusEl.textContent = 'Library SheetJS gagal dimuat. Periksa koneksi internet.';
+              statusEl.className = 'status-box status-err';
+              statusEl.classList.remove('hidden');
+              return;
+            }
+            const wb = XLSX.utils.book_new();
+            const usedNames = {};
+            res.sheets.forEach((sh) => {
+              let tabName = sanitizeSheetTabName(sh.name);
+              if (usedNames[tabName]) {
+                tabName = tabName.slice(0, 28) + '_' + (++usedNames[tabName]);
+              } else {
+                usedNames[tabName] = 1;
+              }
+              const ws = XLSX.utils.aoa_to_sheet(sh.data || []);
+              XLSX.utils.book_append_sheet(wb, ws, tabName);
+            });
+            const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+            const blob = new Blob([wbout], {
+              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            });
+            triggerBlobDownload(blob, `${baseName}_${stamp}.xlsx`);
+          } else {
+            const payload =
+              res.sheets.length === 1
+                ? {
+                    sheet: res.sheets[0].name,
+                    exportedAt: res.exportedAt,
+                    totalRows: convertSheetRowsToJsonObjects(res.sheets[0]).length,
+                    rows: convertSheetRowsToJsonObjects(res.sheets[0])
+                  }
+                : {
+                    spreadsheet: res.spreadsheetName,
+                    exportedAt: res.exportedAt,
+                    sheets: res.sheets.reduce((acc, sh) => {
+                      acc[sh.name] = convertSheetRowsToJsonObjects(sh);
+                      return acc;
+                    }, {})
+                  };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], {
+              type: 'application/json; charset=utf-8'
+            });
+            triggerBlobDownload(blob, `${baseName}_${stamp}.json`);
+          }
+
+          statusEl.textContent = `Berhasil download ${res.sheets.length} sheet ke .${format.toUpperCase()}!`;
+          statusEl.className = 'status-box status-ok';
+          statusEl.classList.remove('hidden');
+        })
+        .withFailureHandler((err) => {
+          btnEl.disabled = false;
+          btnEl.textContent = origText;
+          statusEl.textContent = 'Gagal export: ' + (err.message || err);
+          statusEl.className = 'status-box status-err';
+          statusEl.classList.remove('hidden');
+        })
+        .addonGetSheetsDataForExport(sheetNames);
+    }
+
+    // Bind Events
+    el('tabCompare').addEventListener('click', () => switchTab('compare'));
+    el('tabExport').addEventListener('click', () => switchTab('export'));
+
+    el('btnRunCompare').addEventListener('click', () => {
+      const btn = el('btnRunCompare');
+      el('compareErrorBox').classList.add('hidden');
+      el('compareResultBox').classList.add('hidden');
+
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>Menganalisa...';
+
+      const params = {
+        excelSheetName: el('selExcelSheet').value,
+        rawSheetName: el('selRawSheet').value,
+        outputSheetName: el('inpOutputName').value.trim(),
+        toleranceRp: Number(el('inpTolerance').value || 10),
+        includeMissingFromExcel: el('chkIncludeMissing').checked
+      };
+
+      google.script.run
+        .withSuccessHandler((res) => {
+          btn.disabled = false;
+          btn.textContent = 'Analisa Banding & Buat Sheet Baru';
+          lastOutputSheetName = res.outputSheetName;
+
+          el('compareStatusBanner').innerHTML =
+            `Sheet hasil dibuat: <strong>${res.outputSheetName}</strong> (${res.totalExcelRows} baris Excel vs ${res.totalRawGrUnique} GR ESB Raw)`;
+          el('stCocok').textContent = res.counts.cocok;
+          el('stHargaBeda').textContent = res.counts.hargaBeda;
+          el('stNoEsb').textContent = res.counts.tidakAdaDiEsb;
+          el('stNoExcel').textContent = res.counts.tidakAdaDiExcel;
+          el('compareResultBox').classList.remove('hidden');
+          loadSheetsList();
+        })
+        .withFailureHandler((err) => {
+          btn.disabled = false;
+          btn.textContent = 'Analisa Banding & Buat Sheet Baru';
+          el('compareErrorBox').textContent = err.message || String(err);
+          el('compareErrorBox').classList.remove('hidden');
+        })
+        .addonRunCentralComparison(params);
+    });
+
+    el('btnQuickDownloadResultXlsx').addEventListener('click', () => {
+      if (!lastOutputSheetName) return;
+      runExportSheets([lastOutputSheetName], 'xlsx', el('btnQuickDownloadResultXlsx'), el('compareStatusBanner'));
+    });
+
+    el('btnQuickDownloadResultJson').addEventListener('click', () => {
+      if (!lastOutputSheetName) return;
+      runExportSheets([lastOutputSheetName], 'json', el('btnQuickDownloadResultJson'), el('compareStatusBanner'));
+    });
+
+    el('btnSelectAll').addEventListener('click', () => {
+      document.querySelectorAll('.chk-export-sheet').forEach((c) => (c.checked = true));
+      updateSelectedCount();
+    });
+
+    el('btnSelectNone').addEventListener('click', () => {
+      document.querySelectorAll('.chk-export-sheet').forEach((c) => (c.checked = false));
+      updateSelectedCount();
+    });
+
+    el('btnRefreshSheets').addEventListener('click', loadSheetsList);
+
+    el('btnDownloadXlsx').addEventListener('click', () => {
+      const selected = Array.from(document.querySelectorAll('.chk-export-sheet:checked')).map((c) => c.value);
+      runExportSheets(selected, 'xlsx', el('btnDownloadXlsx'), el('exportStatusBox'));
+    });
+
+    el('btnDownloadJson').addEventListener('click', () => {
+      const selected = Array.from(document.querySelectorAll('.chk-export-sheet:checked')).map((c) => c.value);
+      runExportSheets(selected, 'json', el('btnDownloadJson'), el('exportStatusBox'));
+    });
+
+    switchTab(INITIAL_TAB);
+    loadSheetsList();
+  </script>
+</body>
+</html>
+

@@ -133,6 +133,9 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
   const col = {
     branch: idxOf('Branch Name'),
     supplier: idxOf('Supplier Name'),
+    product: idxOf('Product Name'),
+    unit: idxOf('Unit'),
+    qty: idxOf('Qty'),
     spNumber: idxOf('Simple Purchase Number'),
     spDate: idxOf('Simple Purchase Date'),
     spTotal: idxOf('Simple Purchase Total'),
@@ -192,12 +195,35 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
         piMap: new Map(),
         ppMap: new Map(),
         rpMap: new Map(),
-        retMap: new Map()
+        retMap: new Map(),
+        lineGroups: new Map()
       });
     }
 
     const entry = poMap.get(key);
     if (docTotal > entry.po_total) entry.po_total = docTotal;
+
+    // Mode Detail: 1 PO punya banyak baris produk & baris bisa berulang per GR/PI/PP/RP.
+    // Catat per-grup dokumen agar total PO tidak terhitung ganda.
+    if (col.product >= 0) {
+      const lineKey = [
+        String(r[col.product] || '').trim(),
+        col.unit >= 0 ? String(r[col.unit] || '').trim() : '',
+        col.qty >= 0 ? String(r[col.qty] || '').trim() : '',
+        docTotal
+      ].join('|');
+      const sig = [
+        String(r[col.grNumber] || '').trim(),
+        String(r[col.piNumber] || '').trim(),
+        String(r[col.ppNumber] || '').trim(),
+        col.rpNumber >= 0 ? String(r[col.rpNumber] || '').trim() : ''
+      ].join('|');
+      if (!entry.lineGroups.has(sig)) entry.lineGroups.set(sig, new Map());
+      const g = entry.lineGroups.get(sig);
+      const prev = g.get(lineKey) || { count: 0, total: docTotal };
+      prev.count += 1;
+      g.set(lineKey, prev);
+    }
     if (!entry.pr_number && prNum) entry.pr_number = prNum;
 
     const grNum = String(r[col.grNumber] || '').trim();
@@ -245,6 +271,10 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
   }
 
   const records = [];
+  const gm = String(metadata.generatedAt || '').match(
+    /^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}:\d{2}(?::\d{2})?)/
+  );
+  const reportAt = gm ? `${gm[3]}-${gm[2]}-${gm[1]} ${gm[4].length === 5 ? gm[4] + ':00' : gm[4]}` : '';
   let sudahGrCount = 0;
   let belumGrCount = 0;
   let sudahPiCount = 0;
@@ -252,6 +282,20 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
   let sudahRpCount = 0;
 
   for (const item of poMap.values()) {
+    if (item.lineGroups.size > 0) {
+      // Total PO = jumlah semua baris produk unik (multiplicity = kemunculan terbanyak dalam 1 grup dokumen)
+      const mult = new Map();
+      for (const g of item.lineGroups.values()) {
+        for (const [lk, v] of g.entries()) {
+          const cur = mult.get(lk);
+          if (!cur || v.count > cur.count) mult.set(lk, { count: v.count, total: v.total });
+        }
+      }
+      let sumLines = 0;
+      for (const v of mult.values()) sumLines += v.total * v.count;
+      if (sumLines > 0) item.po_total = sumLines;
+    }
+
     const grNumbers = Array.from(item.grMap.keys());
     const grDates = Array.from(item.grMap.values()).map((x) => x.date).filter(Boolean).sort();
     const grTotal = Array.from(item.grMap.values()).reduce((s, x) => s + x.total, 0);
@@ -316,6 +360,7 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
       rp_total: Math.round(rpTotal * 100) / 100,
       return_number: retNumbers.join(', '),
       return_total: Math.round(retTotal * 100) / 100,
+      report_at: reportAt,
       source_file: sourceFileName
     });
   }
@@ -351,11 +396,14 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
   };
 }
 
-function findLatestLocalPurchaseFlowExcel() {
-  const candidateDirs = [
-    path.resolve(__dirname, '../../data/downloads'),
-    path.join(os.homedir(), 'Downloads')
-  ];
+function findLatestLocalPurchaseFlowExcel(profile = 'outlet') {
+  const isCentral = String(profile || '').toLowerCase() === 'central';
+  const candidateDirs = isCentral
+    ? [path.resolve(__dirname, '../../data/downloads-central')]
+    : [
+        path.resolve(__dirname, '../../data/downloads'),
+        path.join(os.homedir(), 'Downloads')
+      ];
 
   const matches = [];
   for (const dir of candidateDirs) {

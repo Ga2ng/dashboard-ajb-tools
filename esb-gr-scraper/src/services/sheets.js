@@ -10,21 +10,28 @@ function stripQuotes(val) {
     .trim();
 }
 
-function getEndpointConfig() {
-  // Reload .env secara dinamis agar perubahan APPS_SCRIPT_URL langsung terbaca tanpa harus restart server
+function normalizeProfile(profile) {
+  return String(profile || '').toLowerCase() === 'central' ? 'central' : 'outlet';
+}
+
+function getEndpointConfig(profile = 'outlet') {
+  // 1 URL Web App & 1 DB Spreadsheet untuk Outlet & Central (dibedakan lewat parameter scope -> sheet terpisah)
   dotenv.config({ path: ENV_PATH, override: true });
 
+  const p = normalizeProfile(profile);
   const url = stripQuotes(process.env.APPS_SCRIPT_URL);
   const token = stripQuotes(process.env.APPS_SCRIPT_TOKEN);
   return {
+    profile: p,
     url,
     token,
     configured: Boolean(url && token && token !== 'CHANGE_ME_SECRET_TOKEN')
   };
 }
 
-async function postToAppsScript(payload) {
-  const { url, token } = getEndpointConfig();
+async function postToAppsScript(payload, profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  const { url, token } = getEndpointConfig(p);
   if (!url) {
     throw new Error('APPS_SCRIPT_URL belum diisi pada file .env');
   }
@@ -32,18 +39,36 @@ async function postToAppsScript(payload) {
     throw new Error('APPS_SCRIPT_TOKEN belum diisi pada file .env');
   }
 
-  const response = await fetch(url, {
-    method: 'POST',
-    redirect: 'follow',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json'
-    },
-    body: JSON.stringify({
-      token,
-      ...payload
-    })
+  const bodyStr = JSON.stringify({
+    token,
+    ...payload
   });
+
+  // Jaringan tidak stabil: ulangi hingga 4x (aman karena upsert bersifat idempoten)
+  let response;
+  let lastErr;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: bodyStr
+      });
+      break;
+    } catch (err) {
+      lastErr = err;
+      await new Promise((r) => setTimeout(r, attempt * 2500));
+    }
+  }
+  if (!response) {
+    throw new Error(
+      `Koneksi ke Apps Script terputus setelah 4x percobaan: ${lastErr?.cause?.code || lastErr?.message}`
+    );
+  }
 
   const rawText = await response.text();
   let parsed;
@@ -62,11 +87,16 @@ async function postToAppsScript(payload) {
   return parsed;
 }
 
-async function pingEndpoint() {
-  return postToAppsScript({
-    action: 'ping',
-    timestamp: new Date().toISOString()
-  });
+async function pingEndpoint(profile = 'outlet') {
+  const scope = normalizeProfile(profile);
+  return postToAppsScript(
+    {
+      action: 'ping',
+      scope,
+      timestamp: new Date().toISOString()
+    },
+    scope
+  );
 }
 
 async function sendBatch({
@@ -80,22 +110,30 @@ async function sendBatch({
   batchIndex,
   totalBatches,
   startedAt,
-  isFinalBatch
+  isFinalBatch,
+  trigger,
+  profile = 'outlet'
 }) {
-  return postToAppsScript({
-    action: 'sync',
-    sync_id: syncId,
-    period_start: periodStart,
-    period_end: periodEnd,
-    source_file: sourceFile || '',
-    stats: stats || null,
-    raw_export: rawExport || null,
-    batch_index: batchIndex,
-    total_batches: totalBatches,
-    is_final_batch: isFinalBatch,
-    started_at: startedAt,
-    records
-  });
+  const scope = normalizeProfile(profile);
+  return postToAppsScript(
+    {
+      action: 'sync',
+      scope,
+      sync_id: syncId,
+      period_start: periodStart,
+      period_end: periodEnd,
+      source_file: sourceFile || '',
+      stats: stats || null,
+      raw_export: rawExport || null,
+      batch_index: batchIndex,
+      total_batches: totalBatches,
+      is_final_batch: isFinalBatch,
+      started_at: startedAt,
+      trigger: trigger || 'SCRIPT',
+      records
+    },
+    scope
+  );
 }
 
 module.exports = {

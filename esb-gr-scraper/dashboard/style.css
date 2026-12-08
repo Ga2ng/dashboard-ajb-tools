@@ -86,6 +86,81 @@ body {
   font-size: 0.88rem;
 }
 
+/* Profile Switcher (OUTLET vs CENTRAL) */
+.profile-switcher {
+  max-width: 1200px;
+  margin: 0 auto 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.profile-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: left;
+}
+
+.profile-tab strong {
+  font-size: 0.92rem;
+  letter-spacing: 0.03em;
+}
+
+.profile-tab span {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.profile-tab:hover {
+  border-color: #94a3b8;
+}
+
+.profile-tab.active-outlet {
+  border-color: var(--primary);
+  background: #eff6ff;
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.profile-tab.active-outlet strong {
+  color: #1d4ed8;
+}
+
+.profile-tab.active-central {
+  border-color: var(--secondary);
+  background: #f0fdfa;
+  box-shadow: 0 0 0 1px var(--secondary);
+}
+
+.profile-tab.active-central strong {
+  color: #0f766e;
+}
+
+.header-with-tag {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.badge-profile-outlet {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.badge-profile-central {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
 /* Mode Switcher */
 .mode-switcher {
   max-width: 1200px;

@@ -11,10 +11,21 @@ function getCurrentMonthRangeWib() {
   };
 }
 
+function isPettycashSupplier(supplierName) {
+  const s = String(supplierName || '').trim();
+  return /^shopee\s*\(\s*toko\s*online\s*\)$/i.test(s) || /shopee.*toko\s*online/i.test(s);
+}
+
+function roundPct1(part, whole) {
+  return whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
+}
+
 function getDashboardData(filters) {
   const f = filters || {};
+  const scope = normalizeScope(f.scope || f.profile);
+  const cfg = getScopeConfig(scope);
   const ss = getTargetSpreadsheet();
-  const { poSheet, logSheet } = ensureAllSheets(ss);
+  const { poSheet, logSheet } = ensureAllSheets(ss, scope);
 
   const defaultRange = getCurrentMonthRangeWib();
   const startDate = f.startDate ? String(f.startDate).slice(0, 10) : defaultRange.startDate;
@@ -23,7 +34,7 @@ function getDashboardData(filters) {
   const supplierFilter = f.supplier || 'ALL';
   const stageFilter = f.stage || 'ALL';
 
-  const numCols = APP_CONFIG.PO_FLOW_HEADERS.length; // 27 kolom
+  const numCols = APP_CONFIG.PO_FLOW_HEADERS.length; // 28 kolom
   const lastRow = poSheet.getLastRow();
   const rawRows = lastRow >= 2 ? poSheet.getRange(2, 1, lastRow - 1, numCols).getValues() : [];
 
@@ -31,8 +42,8 @@ function getDashboardData(filters) {
   const supplierSet = {};
   const dynamicOutletSet = {};
 
-  for (let i = 0; i < APP_CONFIG.KNOWN_OUTLETS.length; i++) {
-    dynamicOutletSet[APP_CONFIG.KNOWN_OUTLETS[i]] = true;
+  for (let i = 0; i < cfg.knownBranches.length; i++) {
+    dynamicOutletSet[cfg.knownBranches[i]] = true;
   }
 
   for (let i = 0; i < rawRows.length; i++) {
@@ -44,6 +55,7 @@ function getDashboardData(filters) {
     const branchName = String(r[2] || '-').trim();
     const supplierName = String(r[3] || '-').trim();
     const poTotal = Number(r[5] || 0);
+    const isPettycash = isPettycashSupplier(supplierName);
 
     const grNumber = String(r[8] || '').trim();
     const hasGr = String(r[7] || '') === 'SUDAH' || Boolean(grNumber);
@@ -74,6 +86,7 @@ function getDashboardData(filters) {
       po_date: poDate,
       branch_name: branchName,
       supplier_name: supplierName,
+      is_pettycash: isPettycash,
       pr_number: String(r[4] || ''),
       po_total: poTotal,
       flow_stage: flowStage,
@@ -97,16 +110,21 @@ function getDashboardData(filters) {
     });
   }
 
-  // Rekap 16 Outlet pada periode & supplier aktif
-  const periodFiltered = allRecords.filter(function (item) {
+  // Filter berdasarkan tanggal PO saja (digunakan agar ranking Pettycash 16 outlet selalu utuh pada periode aktif)
+  const dateOnlyFiltered = allRecords.filter(function (item) {
     if (startDate && item.po_date < startDate) return false;
     if (endDate && item.po_date > endDate) return false;
+    return true;
+  });
+
+  // Rekap 16 Outlet pada periode & supplier aktif
+  const periodFiltered = dateOnlyFiltered.filter(function (item) {
     if (supplierFilter !== 'ALL' && item.supplier_name !== supplierFilter) return false;
     return true;
   });
 
   const outletMap = {};
-  const orderedOutlets = APP_CONFIG.KNOWN_OUTLETS.slice();
+  const orderedOutlets = cfg.knownBranches.slice();
   const extraOutlets = Object.keys(dynamicOutletSet)
     .filter(function (b) {
       return orderedOutlets.indexOf(b) === -1 && b !== '-';
@@ -130,7 +148,21 @@ function getDashboardData(filters) {
       pp_pct: 0,
       sudah_rp: 0,
       belum_rp: 0,
-      rp_pct: 0
+      rp_pct: 0,
+      // Analitik Pettycash Online Shop (SHOPEE (TOKO ONLINE))
+      pettycash_po: 0,
+      pettycash_nominal: 0,
+      pettycash_gr: 0,
+      pettycash_pi: 0,
+      pettycash_pp: 0,
+      pettycash_rp: 0,
+      pettycash_gr_pct: 0,
+      pettycash_pi_pct: 0,
+      pettycash_pp_pct: 0,
+      pettycash_rp_pct: 0,
+      pettycash_of_outlet_pct: 0,
+      pettycash_share_total_pct: 0,
+      pettycash_bar_pct: 0
     };
   }
 
@@ -161,13 +193,61 @@ function getDashboardData(filters) {
     else st.belum_rp += 1;
   }
 
+  // Hitung Pettycash SHOPEE (TOKO ONLINE) seluruh outlet pada rentang tanggal aktif
+  let totalAllOutletsPettycashNominal = 0;
+  let maxOutletPettycashNominal = 0;
+  const outletTotalNominalDateOnly = {};
+
+  for (let i = 0; i < dateOnlyFiltered.length; i++) {
+    const rec = dateOnlyFiltered[i];
+    if (!outletMap[rec.branch_name]) {
+      outletMap[rec.branch_name] = createEmptyOutletStat(rec.branch_name);
+      fullOutletList.push(rec.branch_name);
+    }
+    outletTotalNominalDateOnly[rec.branch_name] =
+      (outletTotalNominalDateOnly[rec.branch_name] || 0) + rec.po_total;
+
+    if (rec.is_pettycash) {
+      const st = outletMap[rec.branch_name];
+      st.pettycash_po += 1;
+      st.pettycash_nominal += rec.po_total;
+      if (rec.has_gr) st.pettycash_gr += 1;
+      if (rec.has_pi) st.pettycash_pi += 1;
+      if (rec.has_pp) st.pettycash_pp += 1;
+      if (rec.has_rp) st.pettycash_rp += 1;
+      totalAllOutletsPettycashNominal += rec.po_total;
+    }
+  }
+
+  for (let i = 0; i < fullOutletList.length; i++) {
+    const st = outletMap[fullOutletList[i]];
+    if (st.pettycash_nominal > maxOutletPettycashNominal) {
+      maxOutletPettycashNominal = st.pettycash_nominal;
+    }
+  }
+
   const outletProgress = fullOutletList.map(function (bName) {
     const st = outletMap[bName];
     const n = st.total_po;
-    st.gr_pct = n > 0 ? Math.round((st.sudah_gr / n) * 1000) / 10 : 0;
-    st.pi_pct = n > 0 ? Math.round((st.sudah_pi / n) * 1000) / 10 : 0;
-    st.pp_pct = n > 0 ? Math.round((st.sudah_pp / n) * 1000) / 10 : 0;
-    st.rp_pct = n > 0 ? Math.round((st.sudah_rp / n) * 1000) / 10 : 0;
+    st.gr_pct = roundPct1(st.sudah_gr, n);
+    st.pi_pct = roundPct1(st.sudah_pi, n);
+    st.pp_pct = roundPct1(st.sudah_pp, n);
+    st.rp_pct = roundPct1(st.sudah_rp, n);
+
+    const pcN = st.pettycash_po;
+    st.pettycash_gr_pct = roundPct1(st.pettycash_gr, pcN);
+    st.pettycash_pi_pct = roundPct1(st.pettycash_pi, pcN);
+    st.pettycash_pp_pct = roundPct1(st.pettycash_pp, pcN);
+    st.pettycash_rp_pct = roundPct1(st.pettycash_rp, pcN);
+    st.pettycash_of_outlet_pct = roundPct1(
+      st.pettycash_nominal,
+      outletTotalNominalDateOnly[bName] || 0
+    );
+    st.pettycash_share_total_pct = roundPct1(
+      st.pettycash_nominal,
+      totalAllOutletsPettycashNominal
+    );
+    st.pettycash_bar_pct = roundPct1(st.pettycash_nominal, maxOutletPettycashNominal);
     return st;
   });
 
@@ -195,25 +275,144 @@ function getDashboardData(filters) {
     kpiPoNominal += it.po_total;
     if (it.has_gr) {
       kpiSudahGr += 1;
-      kpiGrNominal += it.gr_total;
+      kpiGrNominal += it.po_total;
     }
     if (it.has_pi) {
       kpiSudahPi += 1;
-      kpiPiNominal += it.pi_total;
+      kpiPiNominal += it.po_total;
     }
     if (it.has_pp) {
       kpiSudahPp += 1;
-      kpiPpNominal += it.pp_total;
+      kpiPpNominal += it.po_total;
     }
     if (it.has_rp) {
       kpiSudahRp += 1;
-      kpiRpNominal += it.rp_total;
+      kpiRpNominal += it.po_total;
     }
   }
 
-  // Filter status simpel: PO / GR / PI / PP / RP
+  // Ringkasan Pettycash (mengikuti filter Outlet aktif & rentang tanggal aktif)
+  const scopedDateOnly =
+    outletFilter === 'ALL'
+      ? dateOnlyFiltered
+      : dateOnlyFiltered.filter(function (it) {
+          return it.branch_name === outletFilter;
+        });
+
+  let pcTotalPo = 0;
+  let pcNominal = 0;
+  let pcSudahGr = 0;
+  let pcGrNominal = 0;
+  let pcSudahPi = 0;
+  let pcPiNominal = 0;
+  let pcSudahPp = 0;
+  let pcPpNominal = 0;
+  let pcSudahRp = 0;
+  let pcRpNominal = 0;
+  let scopedAllPoNominal = 0;
+
+  for (let i = 0; i < scopedDateOnly.length; i++) {
+    const it = scopedDateOnly[i];
+    scopedAllPoNominal += it.po_total;
+    if (!it.is_pettycash) continue;
+    pcTotalPo += 1;
+    pcNominal += it.po_total;
+    if (it.has_gr) {
+      pcSudahGr += 1;
+      pcGrNominal += it.po_total;
+    }
+    if (it.has_pi) {
+      pcSudahPi += 1;
+      pcPiNominal += it.po_total;
+    }
+    if (it.has_pp) {
+      pcSudahPp += 1;
+      pcPpNominal += it.po_total;
+    }
+    if (it.has_rp) {
+      pcSudahRp += 1;
+      pcRpNominal += it.po_total;
+    }
+  }
+
+  // Cari outlet dengan biaya Pettycash tertinggi ("paling meledak") pada periode ini
+  let topPcOutlet = null;
+  let activePcOutletsCount = 0;
+  for (let i = 0; i < outletProgress.length; i++) {
+    const o = outletProgress[i];
+    if (o.pettycash_po > 0) {
+      activePcOutletsCount += 1;
+      if (!topPcOutlet || o.pettycash_nominal > topPcOutlet.pettycash_nominal) {
+        topPcOutlet = o;
+      }
+    }
+  }
+
+  // Kelompokkan PO per Supplier khusus untuk View Central (hanya supplier yang ada di periode aktif)
+  const supplierProgress = [];
+  if (scope === 'central') {
+    const supMap = {};
+    for (let i = 0; i < scopedDateOnly.length; i++) {
+      const rec = scopedDateOnly[i];
+      const sName = rec.supplier_name || '-';
+      if (!supMap[sName]) {
+        supMap[sName] = {
+          supplier_name: sName,
+          is_pettycash: rec.is_pettycash,
+          total_po: 0,
+          po_nominal: 0,
+          sudah_gr: 0,
+          belum_gr: 0,
+          gr_pct: 0,
+          sudah_pi: 0,
+          belum_pi: 0,
+          pi_pct: 0,
+          sudah_pp: 0,
+          belum_pp: 0,
+          pp_pct: 0,
+          sudah_rp: 0,
+          belum_rp: 0,
+          rp_pct: 0
+        };
+      }
+      const sp = supMap[sName];
+      sp.total_po += 1;
+      sp.po_nominal += rec.po_total;
+      if (rec.has_gr) sp.sudah_gr += 1;
+      else sp.belum_gr += 1;
+      if (rec.has_pi) sp.sudah_pi += 1;
+      else sp.belum_pi += 1;
+      if (rec.has_pp) sp.sudah_pp += 1;
+      else sp.belum_pp += 1;
+      if (rec.has_rp) sp.sudah_rp += 1;
+      else sp.belum_rp += 1;
+    }
+
+    const supNames = Object.keys(supMap);
+    for (let i = 0; i < supNames.length; i++) {
+      const sp = supMap[supNames[i]];
+      if (sp.total_po <= 0) continue;
+      sp.gr_pct = roundPct1(sp.sudah_gr, sp.total_po);
+      sp.pi_pct = roundPct1(sp.sudah_pi, sp.total_po);
+      sp.pp_pct = roundPct1(sp.sudah_pp, sp.total_po);
+      sp.rp_pct = roundPct1(sp.sudah_rp, sp.total_po);
+      supplierProgress.push(sp);
+    }
+
+    supplierProgress.sort(function (a, b) {
+      return b.po_nominal - a.po_nominal || b.total_po - a.total_po || a.supplier_name.localeCompare(b.supplier_name);
+    });
+  }
+
+  // Filter status simpel: PO / GR / PI / PP / RP + Filter Pettycash
   const tableRecords = scopedRecords.filter(function (it) {
     if (stageFilter === 'ALL') return true;
+    if (stageFilter === 'PETTYCASH') return it.is_pettycash;
+    if (stageFilter === 'PETTYCASH_BELUM_GR') return it.is_pettycash && !it.has_gr;
+    if (stageFilter === 'PETTYCASH_BELUM_PI') return it.is_pettycash && !it.has_pi;
+    if (stageFilter === 'PETTYCASH_BELUM_PP') return it.is_pettycash && !it.has_pp;
+    if (stageFilter === 'PETTYCASH_BELUM_RP') return it.is_pettycash && !it.has_rp;
+    if (stageFilter === 'PETTYCASH_SUDAH_RP') return it.is_pettycash && it.has_rp;
     if (stageFilter === 'SUDAH_GR') return it.has_gr;
     if (stageFilter === 'BELUM_GR') return !it.has_gr;
     if (stageFilter === 'SUDAH_PI') return it.has_pi;
@@ -230,8 +429,8 @@ function getDashboardData(filters) {
   const rawLogs =
     logLastRow >= 2 ? logSheet.getRange(2, 1, logLastRow - 1, logCols).getValues() : [];
 
-  const syncHistory = rawLogs
-    .slice(-15)
+  const allMappedLogs = rawLogs
+    .slice()
     .reverse()
     .map(function (l) {
       return {
@@ -245,14 +444,22 @@ function getDashboardData(filters) {
         sudah_pi: Number(l[8] || 0),
         sudah_pp: Number(l[9] || 0),
         sudah_rp: Number(l[10] || 0),
-        status: String(l[14] || '-')
+        status: String(l[14] || '-'),
+        trigger: String(l[16] || '')
       };
     });
 
-  const lastSync = syncHistory.length > 0 ? syncHistory[0] : null;
+  const syncHistory = allMappedLogs.slice(0, 15);
+
+  // "Update Data Terakhir" = terakhir kali tombol Penarikan Purchase Flow ditekan di dashboard localhost
+  const lastButtonSync = allMappedLogs.filter(function (h) {
+    return h.trigger === 'DASHBOARD' && h.status !== 'Failed';
+  })[0];
+  const lastSync = lastButtonSync || (allMappedLogs.length > 0 ? allMappedLogs[0] : null);
 
   const responsePayload = {
     spreadsheetName: ss.getName(),
+    appliedScope: scope,
     appliedPeriod: {
       startDate: startDate,
       endDate: endDate
@@ -263,20 +470,48 @@ function getDashboardData(filters) {
       poNominal: kpiPoNominal,
       sudahGr: kpiSudahGr,
       belumGr: kpiTotalPo - kpiSudahGr,
-      grPct: kpiTotalPo > 0 ? Math.round((kpiSudahGr / kpiTotalPo) * 1000) / 10 : 0,
+      grPct: roundPct1(kpiSudahGr, kpiTotalPo),
       grNominal: kpiGrNominal,
       sudahPi: kpiSudahPi,
       belumPi: kpiTotalPo - kpiSudahPi,
-      piPct: kpiTotalPo > 0 ? Math.round((kpiSudahPi / kpiTotalPo) * 1000) / 10 : 0,
+      piPct: roundPct1(kpiSudahPi, kpiTotalPo),
       piNominal: kpiPiNominal,
       sudahPp: kpiSudahPp,
       belumPp: kpiTotalPo - kpiSudahPp,
-      ppPct: kpiTotalPo > 0 ? Math.round((kpiSudahPp / kpiTotalPo) * 1000) / 10 : 0,
+      ppPct: roundPct1(kpiSudahPp, kpiTotalPo),
       ppNominal: kpiPpNominal,
       sudahRp: kpiSudahRp,
       belumRp: kpiTotalPo - kpiSudahRp,
-      rpPct: kpiTotalPo > 0 ? Math.round((kpiSudahRp / kpiTotalPo) * 1000) / 10 : 0,
+      rpPct: roundPct1(kpiSudahRp, kpiTotalPo),
       rpNominal: kpiRpNominal,
+      pettycash: {
+        supplierLabel: 'SHOPEE (TOKO ONLINE)',
+        totalPo: pcTotalPo,
+        nominal: pcNominal,
+        shareOfNominalPct: roundPct1(pcNominal, scopedAllPoNominal),
+        shareOfPoPct: roundPct1(pcTotalPo, scopedDateOnly.length),
+        sudahGr: pcSudahGr,
+        belumGr: pcTotalPo - pcSudahGr,
+        grPct: roundPct1(pcSudahGr, pcTotalPo),
+        grNominal: pcGrNominal,
+        sudahPi: pcSudahPi,
+        belumPi: pcTotalPo - pcSudahPi,
+        piPct: roundPct1(pcSudahPi, pcTotalPo),
+        piNominal: pcPiNominal,
+        sudahPp: pcSudahPp,
+        belumPp: pcTotalPo - pcSudahPp,
+        ppPct: roundPct1(pcSudahPp, pcTotalPo),
+        ppNominal: pcPpNominal,
+        sudahRp: pcSudahRp,
+        belumRp: pcTotalPo - pcSudahRp,
+        rpPct: roundPct1(pcSudahRp, pcTotalPo),
+        rpNominal: pcRpNominal,
+        activeOutletsCount: activePcOutletsCount,
+        topOutletName: topPcOutlet ? topPcOutlet.branch_name : '-',
+        topOutletNominal: topPcOutlet ? topPcOutlet.pettycash_nominal : 0,
+        topOutletPo: topPcOutlet ? topPcOutlet.pettycash_po : 0,
+        topOutletSharePct: topPcOutlet ? topPcOutlet.pettycash_share_total_pct : 0
+      },
       lastSyncAt: lastSync ? lastSync.finished_at : '-',
       lastSyncStatus: lastSync ? lastSync.status : 'Belum ada data'
     },
@@ -285,6 +520,7 @@ function getDashboardData(filters) {
       suppliers: Object.keys(supplierSet).sort()
     },
     outletProgress: outletProgress,
+    supplierProgress: supplierProgress,
     records: tableRecords,
     syncHistory: syncHistory
   };

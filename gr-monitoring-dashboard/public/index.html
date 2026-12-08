@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <title>ESB Purchase Flow Monitoring</title>
+  <title>ESB Purchase Flow Monitoring — Outlet &amp; Central</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -17,7 +17,7 @@
       <div class="brand">
         <div class="brand-dot"></div>
         <div>
-          <h1>Monitoring Progres Purchase Order</h1>
+          <h1>Monitoring Progres Purchase Order <span id="scopeBadge" class="scope-tag scope-outlet">OUTLET</span></h1>
           <p class="subtitle">
             Alur Dokumen: <strong>PO &rarr; GR &rarr; PI &rarr; PP &rarr; Release Payment</strong>
           </p>
@@ -39,6 +39,18 @@
         </div>
       </div>
     </header>
+
+    <!-- Button Bar Switcher: View Outlet vs View Central -->
+    <nav class="scope-bar" aria-label="Pilih Tampilan Data">
+      <button type="button" id="btnScopeOutlet" class="scope-btn active-outlet" data-scope="outlet">
+        <span class="scope-dot dot-outlet"></span>
+        <span>View Outlet</span>
+      </button>
+      <button type="button" id="btnScopeCentral" class="scope-btn" data-scope="central">
+        <span class="scope-dot dot-central"></span>
+        <span>View Central</span>
+      </button>
+    </nav>
 
     <!-- Filter & Date Toolbar -->
     <section class="surface toolbar">
@@ -67,9 +79,9 @@
         </div>
 
         <div class="field">
-          <label for="filterOutlet">Outlet (Branch Name)</label>
+          <label for="filterOutlet" id="filterOutletLabel">Outlet (Branch Name)</label>
           <select id="filterOutlet">
-            <option value="ALL">Semua Outlet (16 Outlet)</option>
+            <option value="ALL">Semua Outlet</option>
           </select>
         </div>
 
@@ -85,6 +97,10 @@
             <option value="BELUM_PP">Belum PP (Payment)</option>
             <option value="SUDAH_RP">Sudah Release Payment</option>
             <option value="BELUM_RP">Belum Release Payment</option>
+            <option value="PETTYCASH">Khusus Pettycash (SHOPEE ONLINE)</option>
+            <option value="PETTYCASH_BELUM_PI">Pettycash &mdash; Belum PI</option>
+            <option value="PETTYCASH_BELUM_RP">Pettycash &mdash; Belum Release Payment</option>
+            <option value="PETTYCASH_SUDAH_RP">Pettycash &mdash; Sudah Release Payment</option>
           </select>
         </div>
 
@@ -193,13 +209,121 @@
       </div>
     </section>
 
+    <!-- Collapsible Monitoring Pettycash Online Shop (SHOPEE (TOKO ONLINE)) -->
+    <section class="surface pettycash-card collapsed" id="pettycashSection">
+      <div class="pc-collapse-header" id="pcCollapseToggle" role="button" tabindex="0" aria-expanded="false">
+        <div class="pc-header-left">
+          <span class="pc-badge">PETTYCASH</span>
+          <div>
+            <div class="pc-header-title">Pettycash Online Shop &mdash; SHOPEE (TOKO ONLINE)</div>
+            <div class="pc-header-inline-stats">
+              <span>Total: <strong id="pcInlineNominal">Rp 0</strong> (<span id="pcInlinePo">0</span> PO)</span>
+              <span class="pc-sep">&bull;</span>
+              <span>Tertinggi: <strong id="pcInlineTopOutlet">-</strong> (<span id="pcInlineTopNominal">Rp 0</span>)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pc-header-actions">
+          <button type="button" id="btnTogglePettycashFilter" class="btn-pc-filter">
+            Filter Tabel Pettycash
+          </button>
+          <button type="button" id="btnPcCollapse" class="btn-pc-collapse" aria-label="Buka atau tutup detail Pettycash">
+            <span id="pcCollapseLabel">Buka Rincian</span>
+            <span class="pc-chevron">&#9662;</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="pc-collapse-body" id="pcCollapseBody">
+        <!-- Ringkasan Nominal Pettycash + Outlet Tertinggi + Alur Dokumen Pettycash -->
+        <div class="pc-overview-grid">
+          <div class="pc-stat-box" data-quick-stage="PETTYCASH">
+            <div class="pc-hero-top">
+              <span class="pc-hero-label">Total Pettycash Periode Aktif</span>
+              <span class="pill pill-pc" id="pcShareNominalPill">0% Total PO</span>
+            </div>
+            <div class="pc-hero-nominal" id="pcTotalNominal">Rp 0</div>
+            <div class="pc-hero-sub">
+              <span><strong id="pcTotalPo">0</strong> PO Shopee</span>
+              <span>&bull;</span>
+              <span><strong id="pcActiveOutlets">0</strong> Outlet Aktif</span>
+            </div>
+          </div>
+
+          <div class="pc-stat-box pc-stat-spike" id="pcSpikeCard">
+            <div class="pc-hero-top">
+              <span class="pc-spike-kicker">OUTLET PETTYCASH TERTINGGI</span>
+              <span class="pill pill-spike" id="pcTopSharePill">0% Porsi</span>
+            </div>
+            <div class="pc-spike-outlet" id="pcTopOutletName">-</div>
+            <div class="pc-spike-stats">
+              <strong id="pcTopOutletNominal">Rp 0</strong>
+              <span>(<span id="pcTopOutletPo">0</span> PO)</span>
+            </div>
+          </div>
+
+          <div class="pc-stat-box">
+            <div class="pc-flow-head">
+              <span>Alur Dokumen Pettycash</span>
+              <span class="pc-flow-caption">Klik untuk filter</span>
+            </div>
+            <div class="pc-flow-bars">
+              <div class="pc-flow-item" data-quick-stage="PETTYCASH_BELUM_PI">
+                <div class="pc-flow-top">
+                  <span>GR</span>
+                  <span><strong id="pcGrStat">0/0</strong> (<span id="pcGrPct">0%</span>)</span>
+                </div>
+                <div class="stage-track"><div id="pcGrBar" class="stage-fill fill-gr" style="width: 0%"></div></div>
+              </div>
+
+              <div class="pc-flow-item" data-quick-stage="PETTYCASH_BELUM_PI">
+                <div class="pc-flow-top">
+                  <span>PI</span>
+                  <span><strong id="pcPiStat">0/0</strong> (<span id="pcPiPct">0%</span>)</span>
+                </div>
+                <div class="stage-track"><div id="pcPiBar" class="stage-fill fill-pi" style="width: 0%"></div></div>
+              </div>
+
+              <div class="pc-flow-item" data-quick-stage="PETTYCASH_BELUM_RP">
+                <div class="pc-flow-top">
+                  <span>PP</span>
+                  <span><strong id="pcPpStat">0/0</strong> (<span id="pcPpPct">0%</span>)</span>
+                </div>
+                <div class="stage-track"><div id="pcPpBar" class="stage-fill fill-pp" style="width: 0%"></div></div>
+              </div>
+
+              <div class="pc-flow-item" data-quick-stage="PETTYCASH_SUDAH_RP">
+                <div class="pc-flow-top">
+                  <span>RP</span>
+                  <span><strong id="pcRpStat">0/0</strong> (<span id="pcRpPct">0%</span>)</span>
+                </div>
+                <div class="stage-track"><div id="pcRpBar" class="stage-fill fill-rp" style="width: 0%"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bar Ranking Pettycash per Outlet (Grid 2 Kolom Ringkas) -->
+        <div class="pc-ranking-box">
+          <div class="pc-ranking-header">
+            <h3>Ranking Pettycash per Outlet (Terbesar &rarr; Terkecil)</h3>
+            <span class="pc-ranking-hint">Klik outlet untuk filter tabel</span>
+          </div>
+          <div id="pettycashOutletBars" class="pc-bars-grid">
+            <div class="empty-state">Memuat bar Pettycash outlet...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- 16-Outlet Progress Bar Section -->
     <section class="surface section-card">
       <div class="section-header">
         <div>
-          <h2>Progres per Outlet (<span id="outletCountLabel">16</span> Outlet)</h2>
+          <h2><span id="outletSectionTitle">Progres per Outlet</span> (<span id="outletCountLabel">16</span> <span id="outletUnitLabel">Outlet</span>)</h2>
           <p class="section-desc">
-            Klik salah satu kartu outlet untuk memfilter tabel PO di bawah, atau klik kembali untuk menampilkan semua outlet.
+            Klik salah satu kartu untuk memfilter tabel PO di bawah, atau klik kembali untuk menampilkan semua.
           </p>
         </div>
 
@@ -209,9 +333,11 @@
             <span><i class="dot fill-pi"></i>PI</span>
             <span><i class="dot fill-pp"></i>PP</span>
             <span><i class="dot fill-rp"></i>Release</span>
+            <span><i class="dot fill-pc"></i>Pettycash</span>
           </div>
           <select id="outletSort" aria-label="Urutan Outlet">
             <option value="name_asc">Urutkan: Nama Outlet (A &rarr; Z)</option>
+            <option value="pc_desc">Urutkan: Pettycash Terbesar (Meledak)</option>
             <option value="gr_asc">Urutkan: Progres GR Terendah</option>
             <option value="pi_asc">Urutkan: Progres PI Terendah</option>
             <option value="pp_asc">Urutkan: Progres PP Terendah</option>
@@ -222,6 +348,44 @@
 
       <div id="outletProgressGrid" class="outlet-grid">
         <div class="empty-state">Memuat progres 16 outlet...</div>
+      </div>
+    </section>
+
+    <!-- Central Only: Per-Supplier PO Grouping Cards (Only Active Suppliers in Selected Period) -->
+    <section class="surface section-card hidden" id="centralSupplierSection">
+      <div class="section-header">
+        <div>
+          <h2>Progres PO per Supplier Central (<span id="supplierCountLabel">0</span> Supplier Aktif)</h2>
+          <p class="section-desc">
+            Menampilkan supplier yang memiliki transaksi PO pada periode terpilih (default 1 bulan). Klik kartu supplier untuk memfilter tabel PO di bawah.
+          </p>
+        </div>
+
+        <div class="section-actions">
+          <input
+            type="search"
+            id="supplierSearchInput"
+            placeholder="Cari nama supplier..."
+            aria-label="Cari Supplier"
+          />
+          <select id="supplierSort" aria-label="Urutan Supplier">
+            <option value="nominal_desc">Urutkan: Nominal PO Terbesar</option>
+            <option value="po_desc">Urutkan: Jumlah PO Terbanyak</option>
+            <option value="gr_asc">Urutkan: Progres GR Terendah</option>
+            <option value="pi_asc">Urutkan: Progres PI Terendah</option>
+            <option value="pp_asc">Urutkan: Progres PP Terendah</option>
+            <option value="rp_asc">Urutkan: Progres Release Terendah</option>
+            <option value="name_asc">Urutkan: Nama Supplier (A &rarr; Z)</option>
+          </select>
+          <button type="button" id="btnToggleSupplierSection" class="btn-pc-collapse">
+            <span id="supplierCollapseLabel">Ringkas</span>
+            <span class="pc-chevron">&#9652;</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="centralSupplierGrid" class="outlet-grid">
+        <div class="empty-state">Belum ada PO supplier pada periode ini.</div>
       </div>
     </section>
 

@@ -1,7 +1,9 @@
 <script>
   const PAGE_SIZE = 50;
+  let activeScope = 'outlet';
   let rawRecords = [];
   let outletProgressData = [];
+  let supplierProgressData = [];
   let currentPage = 1;
   let dropdownsPopulated = false;
 
@@ -95,6 +97,8 @@
     dropdownsPopulated = true;
 
     const outSel = el('filterOutlet');
+    const allOutletLabel = activeScope === 'central' ? 'Semua Branch Central' : 'Semua Outlet';
+    outSel.innerHTML = `<option value="ALL">${allOutletLabel}</option>`;
     (options.outlets || []).forEach((b) => {
       const opt = document.createElement('option');
       opt.value = b;
@@ -103,12 +107,33 @@
     });
 
     const supSel = el('filterSupplier');
+    supSel.innerHTML = '<option value="ALL">Semua Supplier</option>';
     (options.suppliers || []).forEach((s) => {
       const opt = document.createElement('option');
       opt.value = s;
       opt.textContent = s;
       supSel.appendChild(opt);
     });
+  }
+
+  function applyScopeUi(scope) {
+    activeScope = scope === 'central' ? 'central' : 'outlet';
+    const isCentral = activeScope === 'central';
+
+    el('btnScopeOutlet').classList.toggle('active-outlet', !isCentral);
+    el('btnScopeCentral').classList.toggle('active-central', isCentral);
+
+    const badge = el('scopeBadge');
+    badge.textContent = isCentral ? 'CENTRAL' : 'OUTLET';
+    badge.className = `scope-tag ${isCentral ? 'scope-central' : 'scope-outlet'}`;
+
+    el('filterOutletLabel').textContent = isCentral
+      ? 'Branch Central (Branch Name)'
+      : 'Outlet (Branch Name)';
+    el('outletSectionTitle').textContent = isCentral
+      ? 'Progres per Branch Central'
+      : 'Progres per Outlet';
+    el('outletUnitLabel').textContent = isCentral ? 'Branch' : 'Outlet';
   }
 
   function renderOutletProgress() {
@@ -120,6 +145,13 @@
 
     const list = outletProgressData.slice();
     list.sort((a, b) => {
+      if (sortMode === 'pc_desc') {
+        return (
+          (b.pettycash_nominal || 0) - (a.pettycash_nominal || 0) ||
+          (b.pettycash_po || 0) - (a.pettycash_po || 0) ||
+          a.branch_name.localeCompare(b.branch_name)
+        );
+      }
       if (sortMode === 'gr_asc') {
         if (a.total_po === 0 && b.total_po > 0) return 1;
         if (b.total_po === 0 && a.total_po > 0) return -1;
@@ -192,6 +224,16 @@
                 </div>
                 <span class="stage-stat"><strong>${o.rp_pct}%</strong> (${o.sudah_rp}/${o.total_po})</span>
               </div>
+
+              <div class="stage-divider"></div>
+
+              <div class="stage-row stage-row-pc" title="Pettycash SHOPEE (TOKO ONLINE): ${formatRupiah(o.pettycash_nominal)} (${o.pettycash_po} PO)">
+                <span class="stage-tag">PC</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-pc" style="width: ${o.pettycash_bar_pct || 0}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${formatRupiah(o.pettycash_nominal || 0)}</strong></span>
+              </div>
             </div>
           </div>
         `;
@@ -202,6 +244,239 @@
       card.addEventListener('click', () => {
         const branch = card.getAttribute('data-branch');
         el('filterOutlet').value = el('filterOutlet').value === branch ? 'ALL' : branch;
+        loadData();
+      });
+    });
+  }
+
+  function renderCentralSupplierCards() {
+    const section = el('centralSupplierSection');
+    if (activeScope !== 'central') {
+      section.classList.add('hidden');
+      return;
+    }
+    section.classList.remove('hidden');
+
+    const grid = el('centralSupplierGrid');
+    const q = (el('supplierSearchInput').value || '').trim().toLowerCase();
+    const sortMode = el('supplierSort').value;
+    const selectedSupplier = el('filterSupplier').value;
+
+    const list = supplierProgressData.filter((s) => {
+      if (!q) return true;
+      return String(s.supplier_name || '').toLowerCase().includes(q);
+    });
+
+    el('supplierCountLabel').textContent = list.length;
+
+    list.sort((a, b) => {
+      if (sortMode === 'po_desc') {
+        return b.total_po - a.total_po || b.po_nominal - a.po_nominal;
+      }
+      if (sortMode === 'gr_asc') {
+        return a.gr_pct - b.gr_pct || b.belum_gr - a.belum_gr;
+      }
+      if (sortMode === 'pi_asc') {
+        return a.pi_pct - b.pi_pct || b.belum_pi - a.belum_pi;
+      }
+      if (sortMode === 'pp_asc') {
+        return a.pp_pct - b.pp_pct || b.belum_pp - a.belum_pp;
+      }
+      if (sortMode === 'rp_asc') {
+        return a.rp_pct - b.rp_pct || b.belum_rp - a.belum_rp;
+      }
+      if (sortMode === 'name_asc') {
+        return a.supplier_name.localeCompare(b.supplier_name);
+      }
+      return b.po_nominal - a.po_nominal || b.total_po - a.total_po;
+    });
+
+    if (list.length === 0) {
+      grid.innerHTML =
+        '<div class="empty-state">Tidak ada supplier yang memiliki PO pada periode ini.</div>';
+      return;
+    }
+
+    grid.innerHTML = list
+      .map((s, idx) => {
+        const isSelected = selectedSupplier === s.supplier_name;
+        return `
+          <div class="outlet-card supplier-card ${isSelected ? 'selected' : ''}" data-sup-idx="${idx}">
+            <div class="outlet-top">
+              <div>
+                <div class="outlet-name">
+                  ${s.supplier_name}
+                  ${s.is_pettycash ? '<span class="supplier-pc-badge" style="margin-left:4px;">PETTYCASH</span>' : ''}
+                </div>
+                <div class="outlet-nominal">${formatRupiah(s.po_nominal)}</div>
+              </div>
+              <span class="outlet-po-badge">${s.total_po} PO</span>
+            </div>
+
+            <div class="stage-bars">
+              <div class="stage-row">
+                <span class="stage-tag">GR</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-gr" style="width: ${s.gr_pct}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${s.gr_pct}%</strong> (${s.sudah_gr}/${s.total_po})</span>
+              </div>
+
+              <div class="stage-row">
+                <span class="stage-tag">PI</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-pi" style="width: ${s.pi_pct}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${s.pi_pct}%</strong> (${s.sudah_pi}/${s.total_po})</span>
+              </div>
+
+              <div class="stage-row">
+                <span class="stage-tag">PP</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-pp" style="width: ${s.pp_pct}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${s.pp_pct}%</strong> (${s.sudah_pp}/${s.total_po})</span>
+              </div>
+
+              <div class="stage-row">
+                <span class="stage-tag">RP</span>
+                <div class="stage-track">
+                  <div class="stage-fill fill-rp" style="width: ${s.rp_pct}%"></div>
+                </div>
+                <span class="stage-stat"><strong>${s.rp_pct}%</strong> (${s.sudah_rp}/${s.total_po})</span>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    grid.querySelectorAll('.supplier-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const idx = Number(card.getAttribute('data-sup-idx'));
+        const sup = list[idx];
+        if (!sup) return;
+        const supName = sup.supplier_name;
+        el('filterSupplier').value = el('filterSupplier').value === supName ? 'ALL' : supName;
+        loadData();
+      });
+    });
+  }
+
+  function renderPettycashSection(ov) {
+    const pc = ov.pettycash || {
+      totalPo: 0,
+      nominal: 0,
+      shareOfNominalPct: 0,
+      activeOutletsCount: 0,
+      topOutletName: '-',
+      topOutletNominal: 0,
+      topOutletPo: 0,
+      topOutletSharePct: 0,
+      sudahGr: 0,
+      grPct: 0,
+      sudahPi: 0,
+      piPct: 0,
+      sudahPp: 0,
+      ppPct: 0,
+      sudahRp: 0,
+      rpPct: 0
+    };
+
+    // Ringkasan inline di header collapse (tetap terlihat walau di-collapse)
+    el('pcInlineNominal').textContent = formatRupiah(pc.nominal);
+    el('pcInlinePo').textContent = pc.totalPo;
+    el('pcInlineTopOutlet').textContent = pc.topOutletPo > 0 ? pc.topOutletName : '-';
+    el('pcInlineTopNominal').textContent = formatRupiah(pc.topOutletNominal);
+
+    el('pcTotalNominal').textContent = formatRupiah(pc.nominal);
+    el('pcTotalPo').textContent = pc.totalPo;
+    el('pcActiveOutlets').textContent = pc.activeOutletsCount;
+    el('pcShareNominalPill').textContent = `${pc.shareOfNominalPct}% Total PO`;
+
+    el('pcTopOutletName').textContent = pc.topOutletPo > 0 ? pc.topOutletName : 'Belum ada transaksi';
+    el('pcTopOutletNominal').textContent = formatRupiah(pc.topOutletNominal);
+    el('pcTopOutletPo').textContent = pc.topOutletPo;
+    el('pcTopSharePill').textContent = `${pc.topOutletSharePct}% Porsi`;
+
+    const spikeCard = el('pcSpikeCard');
+    spikeCard.setAttribute('data-top-branch', pc.topOutletPo > 0 ? pc.topOutletName : '');
+
+    el('pcGrStat').textContent = `${pc.sudahGr}/${pc.totalPo}`;
+    el('pcGrPct').textContent = `${pc.grPct}%`;
+    el('pcGrBar').style.width = `${pc.grPct}%`;
+
+    el('pcPiStat').textContent = `${pc.sudahPi}/${pc.totalPo}`;
+    el('pcPiPct').textContent = `${pc.piPct}%`;
+    el('pcPiBar').style.width = `${pc.piPct}%`;
+
+    el('pcPpStat').textContent = `${pc.sudahPp}/${pc.totalPo}`;
+    el('pcPpPct').textContent = `${pc.ppPct}%`;
+    el('pcPpBar').style.width = `${pc.ppPct}%`;
+
+    el('pcRpStat').textContent = `${pc.sudahRp}/${pc.totalPo}`;
+    el('pcRpPct').textContent = `${pc.rpPct}%`;
+    el('pcRpBar').style.width = `${pc.rpPct}%`;
+
+    const isPcStageActive = String(el('filterStage').value || '').startsWith('PETTYCASH');
+    const toggleBtn = el('btnTogglePettycashFilter');
+    toggleBtn.classList.toggle('active', isPcStageActive);
+    toggleBtn.textContent = isPcStageActive ? 'Reset Filter Pettycash' : 'Filter Tabel Pettycash';
+
+    // Render Horizontal Bar Ranking per Outlet (diurutkan dari Nominal Pettycash Terbesar -> Terkecil)
+    const barsContainer = el('pettycashOutletBars');
+    const ranked = outletProgressData.slice().sort((a, b) => {
+      return (
+        (b.pettycash_nominal || 0) - (a.pettycash_nominal || 0) ||
+        (b.pettycash_po || 0) - (a.pettycash_po || 0) ||
+        a.branch_name.localeCompare(b.branch_name)
+      );
+    });
+
+    if (ranked.length === 0) {
+      barsContainer.innerHTML = '<div class="empty-state">Tidak ada data outlet</div>';
+      return;
+    }
+
+    const selectedOutlet = el('filterOutlet').value;
+    barsContainer.innerHTML = ranked
+      .map((o, idx) => {
+        const rank = idx + 1;
+        const hasPc = (o.pettycash_po || 0) > 0;
+        const isRowSelected = selectedOutlet === o.branch_name && isPcStageActive;
+        const rankClass =
+          hasPc && rank === 1 ? 'top-1' : hasPc && (rank === 2 || rank === 3) ? `top-${rank}` : '';
+        const fillClass = rank === 1 && hasPc ? 'fill-pc-spike' : 'fill-pc';
+        const barWidth = hasPc ? Math.max(3, o.pettycash_bar_pct || 0) : 0;
+
+        return `
+          <div class="pc-bar-row ${isRowSelected ? 'selected' : ''} ${hasPc ? '' : 'zero-pc'}" data-pc-branch="${o.branch_name}">
+            <span class="pc-rank-num ${rankClass}">#${rank}</span>
+            <span class="pc-outlet-label" title="${o.branch_name}">${o.branch_name}</span>
+            <div class="pc-bar-track-lg">
+              <div class="pc-bar-fill-lg ${fillClass}" style="width: ${barWidth}%"></div>
+            </div>
+            <div class="pc-bar-metrics" title="GR:${o.pettycash_gr || 0} PI:${o.pettycash_pi || 0} PP:${o.pettycash_pp || 0} RP:${o.pettycash_rp || 0}">
+              <span class="pc-bar-rp">${formatRupiah(o.pettycash_nominal || 0)}</span>
+              <span class="pc-bar-po-tag">(${o.pettycash_po || 0} PO &bull; ${o.pettycash_share_total_pct || 0}%)</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    barsContainer.querySelectorAll('.pc-bar-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const branch = row.getAttribute('data-pc-branch');
+        const currentlySelectedSame =
+          el('filterOutlet').value === branch && el('filterStage').value === 'PETTYCASH';
+        if (currentlySelectedSame) {
+          el('filterOutlet').value = 'ALL';
+          el('filterStage').value = 'ALL';
+        } else {
+          el('filterOutlet').value = branch;
+          el('filterStage').value = 'PETTYCASH';
+        }
         loadData();
       });
     });
@@ -295,7 +570,10 @@
               <span class="doc-sub">${r.po_date}</span>
             </td>
             <td><strong>${r.branch_name}</strong></td>
-            <td>${r.supplier_name}</td>
+            <td>
+              <div>${r.supplier_name}</div>
+              ${r.is_pettycash ? '<span class="supplier-pc-badge">PETTYCASH &bull; ONLINE SHOP</span>' : ''}
+            </td>
             <td class="num"><strong>${formatRupiah(r.po_total)}</strong></td>
             <td>
               <div class="step-pills">
@@ -361,7 +639,10 @@
     populateDropdownOptions(data.options || {});
 
     outletProgressData = data.outletProgress || [];
+    supplierProgressData = data.supplierProgress || [];
+    renderPettycashSection(ov);
     renderOutletProgress();
+    renderCentralSupplierCards();
 
     rawRecords = data.records || [];
     currentPage = 1;
@@ -396,6 +677,7 @@
 
   function loadData() {
     const filters = {
+      scope: activeScope,
       startDate: el('startDate').value,
       endDate: el('endDate').value,
       outlet: el('filterOutlet').value,
@@ -425,6 +707,20 @@
   }
 
   function bindEvents() {
+    // Button Bar Switcher: View Outlet vs View Central
+    const handleScopeSwitch = (targetScope) => {
+      if (activeScope === targetScope) return;
+      applyScopeUi(targetScope);
+      dropdownsPopulated = false;
+      el('filterOutlet').value = 'ALL';
+      el('filterSupplier').value = 'ALL';
+      el('filterStage').value = 'ALL';
+      el('supplierSearchInput').value = '';
+      loadData();
+    };
+    el('btnScopeOutlet').addEventListener('click', () => handleScopeSwitch('outlet'));
+    el('btnScopeCentral').addEventListener('click', () => handleScopeSwitch('central'));
+
     document.querySelectorAll('.preset-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
@@ -445,14 +741,50 @@
     el('filterStage').addEventListener('change', loadData);
     el('filterSupplier').addEventListener('change', loadData);
 
-    document.querySelectorAll('.kpi-card[data-quick-stage]').forEach((card) => {
+    document.querySelectorAll('.kpi-card[data-quick-stage], .pc-stat-box[data-quick-stage], .pc-flow-item[data-quick-stage]').forEach((card) => {
       card.addEventListener('click', () => {
-        el('filterStage').value = card.getAttribute('data-quick-stage');
+        const targetStage = card.getAttribute('data-quick-stage');
+        el('filterStage').value = el('filterStage').value === targetStage ? 'ALL' : targetStage;
         loadData();
       });
     });
 
+    const togglePcCollapse = () => {
+      const sec = el('pettycashSection');
+      const isNowCollapsed = sec.classList.toggle('collapsed');
+      el('pcCollapseToggle').setAttribute('aria-expanded', String(!isNowCollapsed));
+      el('pcCollapseLabel').textContent = isNowCollapsed ? 'Buka Rincian' : 'Tutup Rincian';
+    };
+
+    el('pcCollapseToggle').addEventListener('click', (e) => {
+      if (e.target.closest('#btnTogglePettycashFilter')) return;
+      togglePcCollapse();
+    });
+
+    el('btnTogglePettycashFilter').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isPc = String(el('filterStage').value || '').startsWith('PETTYCASH');
+      el('filterStage').value = isPc ? 'ALL' : 'PETTYCASH';
+      loadData();
+    });
+
+    el('pcSpikeCard').addEventListener('click', () => {
+      const topBranch = el('pcSpikeCard').getAttribute('data-top-branch');
+      if (!topBranch) return;
+      const same = el('filterOutlet').value === topBranch && el('filterStage').value === 'PETTYCASH';
+      el('filterOutlet').value = same ? 'ALL' : topBranch;
+      el('filterStage').value = same ? 'ALL' : 'PETTYCASH';
+      loadData();
+    });
+
     el('outletSort').addEventListener('change', renderOutletProgress);
+    el('supplierSort').addEventListener('change', renderCentralSupplierCards);
+    el('supplierSearchInput').addEventListener('input', renderCentralSupplierCards);
+    el('btnToggleSupplierSection').addEventListener('click', () => {
+      const sec = el('centralSupplierSection');
+      const isNowCollapsed = sec.classList.toggle('collapsed');
+      el('supplierCollapseLabel').textContent = isNowCollapsed ? 'Buka' : 'Ringkas';
+    });
     el('sortBy').addEventListener('change', () => {
       currentPage = 1;
       renderPoTable();

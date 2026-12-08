@@ -1,6 +1,7 @@
 const el = (id) => document.getElementById(id);
 let activeActionCount = 0;
 let currentMode = 'po';
+let currentProfile = localStorage.getItem('esbActiveProfile') === 'central' ? 'central' : 'outlet';
 let knownSoBranchSignature = '';
 
 function formatLocalYmd(dateObj) {
@@ -115,6 +116,26 @@ function syncSoBranchOptions(branches = []) {
   }
 }
 
+function switchProfile(profile) {
+  currentProfile = profile === 'central' ? 'central' : 'outlet';
+  localStorage.setItem('esbActiveProfile', currentProfile);
+  knownSoBranchSignature = '';
+
+  const btnOut = el('btnProfileOutlet');
+  const btnCen = el('btnProfileCentral');
+  btnOut.classList.toggle('active-outlet', currentProfile === 'outlet');
+  btnCen.classList.toggle('active-central', currentProfile === 'central');
+
+  const tag = el('activeProfileTag');
+  if (currentProfile === 'central') {
+    tag.textContent = 'CENTRAL • :9223';
+    tag.className = 'badge badge-profile-central';
+  } else {
+    tag.textContent = 'OUTLET • :9222';
+    tag.className = 'badge badge-profile-outlet';
+  }
+}
+
 function switchMode(mode) {
   currentMode = mode === 'so' ? 'so' : 'po';
   el('tabModePo').classList.toggle('active', currentMode === 'po');
@@ -150,11 +171,15 @@ async function withButtonLoading(btn, loadingText, fn) {
 
 async function callApi(path, method = 'GET', body = null) {
   const opts = { method, headers: {} };
-  if (body) {
+  let url = path;
+  if (method === 'GET') {
+    const sep = path.includes('?') ? '&' : '?';
+    url = `${path}${sep}profile=${encodeURIComponent(currentProfile)}`;
+  } else {
     opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
+    opts.body = JSON.stringify({ ...(body || {}), profile: currentProfile });
   }
-  const res = await fetch(path, opts);
+  const res = await fetch(url, opts);
   const data = await res.json();
   if (!res.ok || data.ok === false) {
     throw new Error(data.error || `Request gagal (${res.status})`);
@@ -351,6 +376,16 @@ async function refreshState() {
 }
 
 function bindActions() {
+  // Profile Switcher (OUTLET vs CENTRAL)
+  el('btnProfileOutlet').addEventListener('click', () => {
+    switchProfile('outlet');
+    refreshState();
+  });
+  el('btnProfileCentral').addEventListener('click', () => {
+    switchProfile('central');
+    refreshState();
+  });
+
   // Mode Switcher
   el('tabModePo').addEventListener('click', () => {
     switchMode('po');
@@ -526,6 +561,7 @@ function bindActions() {
   );
 }
 
+switchProfile(currentProfile);
 initSoMonthYearSelectors();
 applyPeriodShortcut('mtd');
 bindActions();

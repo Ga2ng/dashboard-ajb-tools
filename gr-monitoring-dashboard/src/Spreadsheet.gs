@@ -25,29 +25,39 @@ function getOrCreateSheetWithExactHeaders(ss, sheetName, headers) {
   return sheet;
 }
 
-function buildSummarySheetLayout(ss) {
-  let summarySheet = ss.getSheetByName(APP_CONFIG.SHEETS.SUMMARY);
+function buildSummarySheetLayout(ss, scope) {
+  const cfg = getScopeConfig(scope);
+  const poSheetName = cfg.sheets.PO_FLOW_DATA;
+  const summarySheetName = cfg.sheets.SUMMARY;
+  const titleLabel =
+    cfg.scope === 'central'
+      ? 'RINGKASAN PROGRES CENTRAL: PO -> GR -> PI -> PP -> RELEASE PAYMENT'
+      : 'RINGKASAN PROGRES OUTLET: PO -> GR -> PI -> PP -> RELEASE PAYMENT';
+
+  let summarySheet = ss.getSheetByName(summarySheetName);
   if (!summarySheet) {
-    summarySheet = ss.insertSheet(APP_CONFIG.SHEETS.SUMMARY);
+    summarySheet = ss.insertSheet(summarySheetName);
   }
   summarySheet.clearContents();
 
   const topMetrics = [
-    ['RINGKASAN PROGRES PO -> GR -> PI -> PP -> RELEASE PAYMENT', 'NILAI'],
-    ['Total Dokumen PO Tersimpan', '=COUNTA(PO_FLOW_DATA!A2:A)'],
-    ['PO Sudah GR (Goods Receipt)', '=COUNTIF(PO_FLOW_DATA!H2:H, "SUDAH")'],
-    ['PO Sudah PI (Purchase Invoice)', '=COUNTIF(PO_FLOW_DATA!L2:L, "SUDAH")'],
-    ['PO Sudah PP (Purchase Payment)', '=COUNTIF(PO_FLOW_DATA!P2:P, "SUDAH")'],
-    ['PO Sudah Release Payment', '=COUNTIF(PO_FLOW_DATA!T2:T, "SUDAH")'],
-    ['Total Nominal PO', '=SUM(PO_FLOW_DATA!F2:F)']
+    [titleLabel, 'NILAI'],
+    ['Total Dokumen PO Tersimpan', '=COUNTA(' + poSheetName + '!A2:A)'],
+    ['PO Sudah GR (Goods Receipt)', '=COUNTIF(' + poSheetName + '!H2:H, "SUDAH")'],
+    ['PO Sudah PI (Purchase Invoice)', '=COUNTIF(' + poSheetName + '!L2:L, "SUDAH")'],
+    ['PO Sudah PP (Purchase Payment)', '=COUNTIF(' + poSheetName + '!P2:P, "SUDAH")'],
+    ['PO Sudah Release Payment', '=COUNTIF(' + poSheetName + '!T2:T, "SUDAH")'],
+    ['Total Nominal PO', '=SUM(' + poSheetName + '!F2:F)'],
+    ['Total PO Pettycash (SHOPEE TOKO ONLINE)', '=COUNTIF(' + poSheetName + '!D2:D, "SHOPEE (TOKO ONLINE)")'],
+    ['Total Nominal Pettycash (SHOPEE TOKO ONLINE)', '=SUMIF(' + poSheetName + '!D2:D, "SHOPEE (TOKO ONLINE)", ' + poSheetName + '!F2:F)']
   ];
   summarySheet.getRange(1, 1, topMetrics.length, 2).setValues(topMetrics);
   summarySheet.getRange('A1:B1').setFontWeight('bold');
 
-  const outletHeaderRow = 9;
+  const outletHeaderRow = 11;
   const outletHeaders = [
     'NO',
-    'BRANCH_NAME (16 OUTLET)',
+    cfg.scope === 'central' ? 'BRANCH_NAME (CENTRAL)' : 'BRANCH_NAME (16 OUTLET)',
     'TOTAL_PO',
     'SUDAH_GR',
     '%_GR',
@@ -56,70 +66,92 @@ function buildSummarySheetLayout(ss) {
     'SUDAH_PP',
     '%_PP',
     'SUDAH_RELEASE',
-    '%_RELEASE'
+    '%_RELEASE',
+    'PO_PETTYCASH_SHOPEE',
+    'NOMINAL_PETTYCASH_SHOPEE'
   ];
   summarySheet.getRange(outletHeaderRow, 1, 1, outletHeaders.length).setValues([outletHeaders]);
   summarySheet.getRange(outletHeaderRow, 1, 1, outletHeaders.length).setFontWeight('bold');
 
-  const outletRows = APP_CONFIG.KNOWN_OUTLETS.map(function (branch, idx) {
-    const r = outletHeaderRow + 1 + idx;
-    return [
-      idx + 1,
-      branch,
-      '=COUNTIF(PO_FLOW_DATA!$C$2:$C, B' + r + ')',
-      '=COUNTIFS(PO_FLOW_DATA!$C$2:$C, B' + r + ', PO_FLOW_DATA!$H$2:$H, "SUDAH")',
-      '=IF(C' + r + '=0, 0, ROUND(D' + r + '/C' + r + '*100, 1))',
-      '=COUNTIFS(PO_FLOW_DATA!$C$2:$C, B' + r + ', PO_FLOW_DATA!$L$2:$L, "SUDAH")',
-      '=IF(C' + r + '=0, 0, ROUND(F' + r + '/C' + r + '*100, 1))',
-      '=COUNTIFS(PO_FLOW_DATA!$C$2:$C, B' + r + ', PO_FLOW_DATA!$P$2:$P, "SUDAH")',
-      '=IF(C' + r + '=0, 0, ROUND(H' + r + '/C' + r + '*100, 1))',
-      '=COUNTIFS(PO_FLOW_DATA!$C$2:$C, B' + r + ', PO_FLOW_DATA!$T$2:$T, "SUDAH")',
-      '=IF(C' + r + '=0, 0, ROUND(J' + r + '/C' + r + '*100, 1))'
-    ];
-  });
+  let branchList = cfg.knownBranches.slice();
+  if (cfg.scope === 'central') {
+    const branchSet = {};
+    const poSheet = ss.getSheetByName(poSheetName);
+    if (poSheet && poSheet.getLastRow() >= 2) {
+      const colC = poSheet.getRange(2, 3, poSheet.getLastRow() - 1, 1).getValues();
+      for (let i = 0; i < colC.length; i++) {
+        const b = String(colC[i][0] || '').trim();
+        if (b && b !== '-') branchSet[b] = true;
+      }
+    }
+    branchList = Object.keys(branchSet).sort();
+  }
 
-  summarySheet
-    .getRange(outletHeaderRow + 1, 1, outletRows.length, outletHeaders.length)
-    .setValues(outletRows);
+  if (branchList.length > 0) {
+    const outletRows = branchList.map(function (branch, idx) {
+      const r = outletHeaderRow + 1 + idx;
+      return [
+        idx + 1,
+        branch,
+        '=COUNTIF(' + poSheetName + '!$C$2:$C, B' + r + ')',
+        '=COUNTIFS(' + poSheetName + '!$C$2:$C, B' + r + ', ' + poSheetName + '!$H$2:$H, "SUDAH")',
+        '=IF(C' + r + '=0, 0, ROUND(D' + r + '/C' + r + '*100, 1))',
+        '=COUNTIFS(' + poSheetName + '!$C$2:$C, B' + r + ', ' + poSheetName + '!$L$2:$L, "SUDAH")',
+        '=IF(C' + r + '=0, 0, ROUND(F' + r + '/C' + r + '*100, 1))',
+        '=COUNTIFS(' + poSheetName + '!$C$2:$C, B' + r + ', ' + poSheetName + '!$P$2:$P, "SUDAH")',
+        '=IF(C' + r + '=0, 0, ROUND(H' + r + '/C' + r + '*100, 1))',
+        '=COUNTIFS(' + poSheetName + '!$C$2:$C, B' + r + ', ' + poSheetName + '!$T$2:$T, "SUDAH")',
+        '=IF(C' + r + '=0, 0, ROUND(J' + r + '/C' + r + '*100, 1))',
+        '=COUNTIFS(' + poSheetName + '!$C$2:$C, B' + r + ', ' + poSheetName + '!$D$2:$D, "SHOPEE (TOKO ONLINE)")',
+        '=SUMIFS(' + poSheetName + '!$F$2:$F, ' + poSheetName + '!$C$2:$C, B' + r + ', ' + poSheetName + '!$D$2:$D, "SHOPEE (TOKO ONLINE)")'
+      ];
+    });
+
+    summarySheet
+      .getRange(outletHeaderRow + 1, 1, outletRows.length, outletHeaders.length)
+      .setValues(outletRows);
+  }
 
   return summarySheet;
 }
 
-function ensureAllSheets(ss) {
+function ensureAllSheets(ss, scope) {
+  const cfg = getScopeConfig(scope);
   const poSheet = getOrCreateSheetWithExactHeaders(
     ss,
-    APP_CONFIG.SHEETS.PO_FLOW_DATA,
+    cfg.sheets.PO_FLOW_DATA,
     APP_CONFIG.PO_FLOW_HEADERS
   );
 
-  let summarySheet = ss.getSheetByName(APP_CONFIG.SHEETS.SUMMARY);
-  if (!summarySheet || summarySheet.getLastRow() < 10) {
-    summarySheet = buildSummarySheetLayout(ss);
+  let summarySheet = ss.getSheetByName(cfg.sheets.SUMMARY);
+  if (!summarySheet || summarySheet.getLastRow() < 11 || summarySheet.getLastColumn() < 13) {
+    summarySheet = buildSummarySheetLayout(ss, cfg.scope);
   }
 
   const logSheet = getOrCreateSheetWithExactHeaders(
     ss,
-    APP_CONFIG.SHEETS.SYNC_LOG,
+    cfg.sheets.SYNC_LOG,
     APP_CONFIG.SYNC_HEADERS
   );
 
   const rawSheet = getOrCreateSheetWithExactHeaders(
     ss,
-    APP_CONFIG.SHEETS.RAW_LAST_EXPORT,
+    cfg.sheets.RAW_LAST_EXPORT,
     []
   );
 
-  return { poSheet, summarySheet, logSheet, rawSheet };
+  return { poSheet, summarySheet, logSheet, rawSheet, scopeConfig: cfg };
 }
 
-function resetAndInitCleanDatabase() {
+function resetAndInitCleanDatabase(scope) {
+  const cfg = getScopeConfig(scope);
   const lock = LockService.getScriptLock();
   lock.waitLock(28000);
   try {
     const ss = getTargetSpreadsheet();
     ss.setSpreadsheetTimeZone('Asia/Jakarta');
 
-    const { poSheet, logSheet, rawSheet } = ensureAllSheets(ss);
+    const { poSheet, logSheet, rawSheet } = ensureAllSheets(ss, cfg.scope);
 
     poSheet.clearContents();
     poSheet
@@ -127,6 +159,7 @@ function resetAndInitCleanDatabase() {
       .setValues([APP_CONFIG.PO_FLOW_HEADERS])
       .setFontWeight('bold');
     poSheet.setFrozenRows(1);
+    ensureTextFormatOnPoColumns(poSheet, 2, Math.max(10, poSheet.getMaxRows() - 1));
 
     logSheet.clearContents();
     logSheet
@@ -136,23 +169,11 @@ function resetAndInitCleanDatabase() {
     logSheet.setFrozenRows(1);
 
     rawSheet.clearContents();
-    buildSummarySheetLayout(ss);
-
-    const legacyNames = ['GR_DATA', 'PO_GR_DATA', 'Sheet1'];
-    for (let i = 0; i < legacyNames.length; i++) {
-      const old = ss.getSheetByName(legacyNames[i]);
-      if (old && ss.getSheets().length > 1) {
-        ss.deleteSheet(old);
-      }
-    }
-
-    ss.setActiveSheet(ss.getSheetByName(APP_CONFIG.SHEETS.SUMMARY));
-    ss.moveActiveSheet(1);
-    ss.setActiveSheet(poSheet);
-    ss.moveActiveSheet(2);
+    buildSummarySheetLayout(ss, cfg.scope);
 
     return {
       ok: true,
+      scope: cfg.scope,
       spreadsheet_name: ss.getName(),
       sheets: ss.getSheets().map(function (s) {
         return s.getName();
@@ -214,10 +235,19 @@ function writeRawExportSnapshot(rawSheet, rawExport) {
 
 function ensureTextFormatOnPoColumns(poSheet, startRow, rowCount) {
   if (rowCount <= 0) return;
-  const textColIndices = [1, 2, 5, 9, 10, 13, 14, 17, 18, 21, 22, 24, 27];
-  for (let i = 0; i < textColIndices.length; i++) {
-    poSheet.getRange(startRow, textColIndices[i], rowCount, 1).setNumberFormat('@');
-  }
+  const endRow = startRow + rowCount - 1;
+  poSheet
+    .getRangeList([
+      'A' + startRow + ':B' + endRow,
+      'E' + startRow + ':E' + endRow,
+      'I' + startRow + ':J' + endRow,
+      'M' + startRow + ':N' + endRow,
+      'Q' + startRow + ':R' + endRow,
+      'U' + startRow + ':V' + endRow,
+      'X' + startRow + ':X' + endRow,
+      'AA' + startRow + ':AB' + endRow
+    ])
+    .setNumberFormat('@');
 }
 
 function processSyncBatch(payload) {
@@ -231,22 +261,25 @@ function processSyncBatch(payload) {
   const sourceFile = String(payload.source_file || '');
   const startedAt = String(payload.started_at || nowStr);
   const stats = payload.stats || {};
+  const trigger = String(payload.trigger || 'SCRIPT');
+  const scope = normalizeScope(payload.scope || payload.profile);
   const records = Array.isArray(payload.records) ? payload.records : [];
 
   try {
     const ss = getTargetSpreadsheet();
-    const { poSheet, logSheet, rawSheet } = ensureAllSheets(ss);
+    const { poSheet, logSheet, rawSheet } = ensureAllSheets(ss, scope);
 
     if (payload.raw_export) {
       writeRawExportSnapshot(rawSheet, payload.raw_export);
     }
 
-    const numCols = APP_CONFIG.PO_FLOW_HEADERS.length; // 27 kolom
+    const numCols = APP_CONFIG.PO_FLOW_HEADERS.length; // 28 kolom
     const lastRow = poSheet.getLastRow();
     const existingRows =
       lastRow >= 2 ? poSheet.getRange(2, 1, lastRow - 1, numCols).getValues() : [];
 
     const keyToIndex = {};
+    let hasDuplicateExisting = false;
     for (let i = 0; i < existingRows.length; i++) {
       const r = existingRows[i];
       r[1] = formatDateYmd(r[1]);
@@ -255,9 +288,12 @@ function processSyncBatch(payload) {
       r[17] = formatDateYmd(r[17]);
       r[21] = formatDateYmd(r[21]);
       r[26] = String(r[26] || '');
+      r[27] = String(r[27] || '');
       const key = buildPoUniqueKey(r[2], r[0]);
+      if (keyToIndex[key] !== undefined) hasDuplicateExisting = true;
       keyToIndex[key] = i;
     }
+    const reportAtDefault = String(payload.report_at || '');
 
     const rowsToAppend = [];
     let hasInPlaceUpdates = false;
@@ -315,6 +351,8 @@ function processSyncBatch(payload) {
       const retTotal = Number(rec.return_total || 0);
       const recSourceFile = String(rec.source_file || sourceFile);
 
+      const recReportAt = String(rec.report_at || reportAtDefault || '');
+
       const rowArr = [
         poNumber,
         poDate,
@@ -342,7 +380,8 @@ function processSyncBatch(payload) {
         retNumber,
         retTotal,
         recSourceFile,
-        nowStr
+        nowStr,
+        recReportAt
       ];
 
       const key = buildPoUniqueKey(branchName, poNumber);
@@ -354,6 +393,12 @@ function processSyncBatch(payload) {
         newCount++;
       } else if (existIdx >= 0) {
         const cur = existingRows[existIdx];
+        // Laporan lama tidak boleh menimpa data dari laporan yang lebih baru
+        const curReportAt = String(cur[27] || '');
+        if (recReportAt && curReportAt && recReportAt < curReportAt) {
+          unchangedCount++;
+          continue;
+        }
         const changed =
           String(cur[6] || '') !== flowStage ||
           String(cur[7] || '') !== isGr ||
@@ -369,7 +414,8 @@ function processSyncBatch(payload) {
           Number(cur[10] || 0) !== grTotal ||
           Number(cur[14] || 0) !== piTotal ||
           Number(cur[18] || 0) !== ppTotal ||
-          Number(cur[22] || 0) !== rpTotal;
+          Number(cur[22] || 0) !== rpTotal ||
+          String(cur[27] || '') !== recReportAt;
 
         if (changed) {
           existingRows[existIdx] = rowArr;
@@ -383,8 +429,28 @@ function processSyncBatch(payload) {
       }
     }
 
+    if (hasDuplicateExisting) {
+      // Bersihkan baris dobel yang sudah terlanjur ada (pertahankan laporan terbaru)
+      const best = {};
+      for (let i = 0; i < existingRows.length; i++) {
+        const k = buildPoUniqueKey(existingRows[i][2], existingRows[i][0]);
+        const prev = best[k];
+        if (prev === undefined || String(existingRows[i][27] || '') >= String(existingRows[prev][27] || '')) {
+          best[k] = i;
+        }
+      }
+      const keep = {};
+      Object.keys(best).forEach(function (k) { keep[best[k]] = true; });
+      const deduped = existingRows.filter(function (_, idx) { return keep[idx]; });
+      poSheet.getRange(2, 1, existingRows.length, numCols).clearContent();
+      ensureTextFormatOnPoColumns(poSheet, 2, deduped.length);
+      poSheet.getRange(2, 1, deduped.length, numCols).setValues(deduped);
+      existingRows.length = 0;
+      Array.prototype.push.apply(existingRows, deduped);
+      hasInPlaceUpdates = false;
+    }
+
     if (hasInPlaceUpdates && existingRows.length > 0) {
-      ensureTextFormatOnPoColumns(poSheet, 2, existingRows.length);
       poSheet.getRange(2, 1, existingRows.length, numCols).setValues(existingRows);
     }
 
@@ -392,6 +458,10 @@ function processSyncBatch(payload) {
       const appendStartRow = poSheet.getLastRow() + 1;
       ensureTextFormatOnPoColumns(poSheet, appendStartRow, rowsToAppend.length);
       poSheet.getRange(appendStartRow, 1, rowsToAppend.length, numCols).setValues(rowsToAppend);
+    }
+
+    if (scope === 'central' && payload.is_final_batch) {
+      buildSummarySheetLayout(ss, 'central');
     }
 
     upsertSyncLog(logSheet, {
@@ -410,11 +480,13 @@ function processSyncBatch(payload) {
       updatedRecords: updatedCount,
       unchangedRecords: unchangedCount,
       status: failedCount > 0 ? 'Partial' : 'Success',
-      errorMessage: ''
+      errorMessage: '',
+      trigger: trigger
     });
 
     return {
       ok: true,
+      scope: scope,
       sync_id: syncId,
       new_records: newCount,
       updated_records: updatedCount,
@@ -424,7 +496,7 @@ function processSyncBatch(payload) {
   } catch (err) {
     try {
       const ss = getTargetSpreadsheet();
-      const { logSheet } = ensureAllSheets(ss);
+      const { logSheet } = ensureAllSheets(ss, scope);
       upsertSyncLog(logSheet, {
         syncId: syncId,
         startedAt: startedAt,
@@ -441,7 +513,8 @@ function processSyncBatch(payload) {
         updatedRecords: 0,
         unchangedRecords: 0,
         status: 'Failed',
-        errorMessage: err.message
+        errorMessage: err.message,
+        trigger: trigger
       });
     } catch (_) {}
     throw err;
@@ -477,7 +550,8 @@ function upsertSyncLog(logSheet, entry) {
             Number(cur[12] || 0) + entry.updatedRecords,
             Number(cur[13] || 0) + entry.unchangedRecords,
             entry.status,
-            entry.errorMessage || String(cur[15] || '')
+            entry.errorMessage || String(cur[15] || ''),
+            entry.trigger || String(cur[16] || '')
           ]
         ]);
         return;
@@ -504,7 +578,8 @@ function upsertSyncLog(logSheet, entry) {
       entry.updatedRecords,
       entry.unchangedRecords,
       entry.status,
-      entry.errorMessage
+      entry.errorMessage,
+      entry.trigger || 'SCRIPT'
     ]
   ]);
 }

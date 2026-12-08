@@ -195,6 +195,31 @@ async function inspectCurrentPage(page) {
 }
 
 /**
+ * Mengatur Report Mode ESB (#popaymentreport-reportmode) ke Detail.
+ * Mode Summary TIDAK memuat nomor Release Payment, sehingga RP selalu kosong.
+ */
+async function setReportMode(page, mode = 'detail') {
+  const ok = await page.evaluate((m) => {
+    const sel = document.querySelector('#popaymentreport-reportmode');
+    if (!sel) return { found: false };
+    sel.value = m;
+    if (window.jQuery) {
+      try { window.jQuery(sel).val(m).trigger('change'); } catch (_) {}
+    } else {
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return { found: true, value: sel.value };
+  }, mode);
+  if (!ok.found) {
+    throw new Error('Pilihan Report Mode (#popaymentreport-reportmode) tidak ditemukan di halaman ESB.');
+  }
+  if (ok.value !== mode) {
+    throw new Error(`Gagal mengubah Report Mode ke "${mode}" (nilai sekarang: ${ok.value}).`);
+  }
+  return ok.value;
+}
+
+/**
  * Mengisi #popaymentreport-reportdate beserta hidden input PoPaymentReport[dateFrom] & PoPaymentReport[dateTo]
  */
 async function setReportPeriodInput(page, periodStart, periodEnd) {
@@ -276,8 +301,12 @@ async function setReportPeriodInput(page, periodStart, periodEnd) {
  * Mengunduh file .xlsx dari link /download/s3-report-file menggunakan sesi login Chrome
  * tanpa membuka Excel.
  */
-async function downloadExcelFromQueueItem(page, queueItem) {
-  const downloadsDir = path.resolve(__dirname, '../../data/downloads');
+async function downloadExcelFromQueueItem(page, queueItem, profile = 'outlet') {
+  const isCentral = String(profile || '').toLowerCase() === 'central';
+  const downloadsDir = path.resolve(
+    __dirname,
+    isCentral ? '../../data/downloads-central' : '../../data/downloads'
+  );
   fs.mkdirSync(downloadsDir, { recursive: true });
 
   const fullUrl = new URL(queueItem.href, 'https://erp.esb.co.id').toString();
@@ -361,8 +390,11 @@ async function downloadExcelFromQueueItem(page, queueItem) {
  * 5. Pantau #data-table-report-queue hingga muncul Purchase Flow Report_*.xlsx terbaru
  * 6. Download otomatis & konversi langsung dari memori ke JSON terstruktur
  */
-async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, onProgress }) {
-  const reportUrl = getReportUrl();
+async function scrapeGoodsReceipts(
+  page,
+  { periodStart, periodEnd, shouldStop, onProgress, profile = 'outlet' }
+) {
+  const reportUrl = getReportUrl(profile);
 
   onProgress?.({
     stage: 'checking',
@@ -425,6 +457,13 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
     message: `Mengisi periode: ${formattedRange}...`
   });
   await setReportPeriodInput(page, periodStart, periodEnd);
+
+  onProgress?.({
+    stage: 'filtering',
+    percent: 40,
+    message: 'Mengatur Report Mode = Detail (agar nomor PI, PP & Release Payment ikut terbaca)...'
+  });
+  await setReportMode(page, 'detail');
 
   if (shouldStop?.()) throw new Error('Proses dihentikan oleh pengguna.');
 
@@ -526,7 +565,7 @@ async function scrapeGoodsReceipts(page, { periodStart, periodEnd, shouldStop, o
     message: `Mengunduh ${targetQueueItem.fileName}...`
   });
 
-  const downloaded = await downloadExcelFromQueueItem(page, targetQueueItem);
+  const downloaded = await downloadExcelFromQueueItem(page, targetQueueItem, profile);
 
   onProgress?.({
     stage: 'converting',

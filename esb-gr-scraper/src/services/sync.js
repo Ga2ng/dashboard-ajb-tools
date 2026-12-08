@@ -26,7 +26,9 @@ async function syncParsedExcelToSheets({
   parsedExcel,
   periodStart,
   periodEnd,
-  onProgress
+  onProgress,
+  trigger = 'SCRIPT',
+  profile = 'outlet'
 }) {
   const syncId = generateSyncId();
   const startedAt = new Date().toISOString();
@@ -86,14 +88,16 @@ async function syncParsedExcelToSheets({
         ? {
             metadata: parsedExcel.metadata,
             headers: rawHeaders,
-            rows: rawRows.slice(0, 1500)
+            rows: rawRows.slice(0, 2000)
           }
         : null,
       records: batch,
       batchIndex: idx + 1,
       totalBatches: batches.length,
       startedAt,
-      isFinalBatch
+      isFinalBatch,
+      trigger,
+      profile
     });
 
     totals.sent_records += batch.length;

@@ -1,8 +1,8 @@
 {
-  "batchSize": 150,
+  "batchSize": 400,
   "pageTimeoutMs": 45000,
   "queuePollIntervalMs": 3000,
-  "queueTimeoutMs": 120000,
+  "queueTimeoutMs": 300000,
   "selectors": {
     "periodInput": "#popaymentreport-reportdate",
     "periodStartHidden": "#popaymentreport-reportdate-start",

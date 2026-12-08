@@ -13,11 +13,23 @@
     <div>
       <h1>ESB Local Automation Hub</h1>
       <p class="subtitle">
-        Koneksi CDP tunggal untuk <strong>Purchase Flow (PO &rarr; PP)</strong> &amp; <strong>Stock Opname Merger (Excel + JSON)</strong>
+        Kontrol terpisah untuk <strong>OUTLET (CDP :9222)</strong> &amp; <strong>CENTRAL (CDP :9223)</strong> &mdash; Purchase Flow &amp; Stock Opname
       </p>
     </div>
     <span id="serverBadge" class="badge badge-ok">Localhost Ready</span>
   </header>
+
+  <!-- Profile Switcher: OUTLET vs CENTRAL -->
+  <nav class="profile-switcher" aria-label="Pilih Profil Akun ESB">
+    <button type="button" id="btnProfileOutlet" class="profile-tab active-outlet" data-profile="outlet">
+      <strong>OUTLET</strong>
+      <span>Chrome CDP :9222 &bull; Sheet Outlet (PO_FLOW_DATA)</span>
+    </button>
+    <button type="button" id="btnProfileCentral" class="profile-tab" data-profile="central">
+      <strong>CENTRAL</strong>
+      <span>Chrome CDP :9223 &bull; Sheet Central (CENTRAL_PO_FLOW_DATA)</span>
+    </button>
+  </nav>
 
   <!-- Mode Switcher -->
   <nav class="mode-switcher">
@@ -33,7 +45,10 @@
     <!-- Shared Browser CDP Card -->
     <section class="card card-full">
       <div class="card-header">
-        <h2>Koneksi Chrome Desktop (CDP Shared)</h2>
+        <div class="header-with-tag">
+          <h2>Koneksi Chrome Desktop (CDP)</h2>
+          <span id="activeProfileTag" class="badge badge-profile-outlet">OUTLET &bull; :9222</span>
+        </div>
         <span id="cdpBadge" class="badge badge-neutral">Disconnected</span>
       </div>
 
