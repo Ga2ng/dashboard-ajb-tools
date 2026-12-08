@@ -460,6 +460,76 @@ function processSyncBatch(payload) {
       poSheet.getRange(appendStartRow, 1, rowsToAppend.length, numCols).setValues(rowsToAppend);
     }
 
+    // Rekonsiliasi hapus: pada batch terakhir, hapus PO di dalam rentang [periodStart..periodEnd]
+    // yang sudah tidak ada lagi di file export Excel ESB (misal PO Pending GR yang dihapus admin).
+    let deletedCount = 0;
+    if (
+      payload.is_final_batch &&
+      periodStart &&
+      periodEnd &&
+      Array.isArray(payload.active_keys) &&
+      payload.active_keys.length > 0
+    ) {
+      const activeKeySet = {};
+      for (let i = 0; i < payload.active_keys.length; i++) {
+        activeKeySet[String(payload.active_keys[i] || '').trim().toUpperCase()] = true;
+      }
+
+      const branchFilterRaw = String(payload.branch_filter || '').trim();
+      const hasSpecificBranch =
+        Boolean(branchFilterRaw) && !/^all$/i.test(branchFilterRaw);
+      const specificBranchesUpper = hasSpecificBranch
+        ? branchFilterRaw.split(',').map(function (b) {
+            return b.trim().toUpperCase();
+          })
+        : [];
+
+      const supplierFilterRaw = String(payload.supplier_filter || '').trim();
+      const hasSpecificSupplier =
+        Boolean(supplierFilterRaw) && !/^all$/i.test(supplierFilterRaw);
+      const specificSupplierUpper = supplierFilterRaw.toUpperCase();
+
+      const curLastRow = poSheet.getLastRow();
+      if (curLastRow >= 2) {
+        const allCurrentRows = poSheet.getRange(2, 1, curLastRow - 1, numCols).getValues();
+        const keptRows = [];
+        for (let i = 0; i < allCurrentRows.length; i++) {
+          const r = allCurrentRows[i];
+          const rPoDate = formatDateYmd(r[1]);
+          r[1] = rPoDate;
+          r[9] = formatDateYmd(r[9]);
+          r[13] = formatDateYmd(r[13]);
+          r[17] = formatDateYmd(r[17]);
+          r[21] = formatDateYmd(r[21]);
+          r[26] = String(r[26] || '');
+          r[27] = String(r[27] || '');
+
+          const inPeriod = Boolean(rPoDate && rPoDate >= periodStart && rPoDate <= periodEnd);
+          const rBranchUpper = String(r[2] || '').trim().toUpperCase();
+          const rSupplierUpper = String(r[3] || '').trim().toUpperCase();
+          const matchesBranch =
+            !hasSpecificBranch || specificBranchesUpper.indexOf(rBranchUpper) !== -1;
+          const matchesSupplier =
+            !hasSpecificSupplier || rSupplierUpper === specificSupplierUpper;
+
+          const key = buildPoUniqueKey(r[2], r[0]);
+          if (inPeriod && matchesBranch && matchesSupplier && !activeKeySet[key]) {
+            deletedCount++;
+          } else {
+            keptRows.push(r);
+          }
+        }
+
+        if (deletedCount > 0) {
+          poSheet.getRange(2, 1, allCurrentRows.length, numCols).clearContent();
+          if (keptRows.length > 0) {
+            ensureTextFormatOnPoColumns(poSheet, 2, keptRows.length);
+            poSheet.getRange(2, 1, keptRows.length, numCols).setValues(keptRows);
+          }
+        }
+      }
+    }
+
     if (scope === 'central' && payload.is_final_batch) {
       buildSummarySheetLayout(ss, 'central');
     }
@@ -491,6 +561,7 @@ function processSyncBatch(payload) {
       new_records: newCount,
       updated_records: updatedCount,
       unchanged_records: unchangedCount,
+      deleted_records: deletedCount,
       failed_records: failedCount
     };
   } catch (err) {

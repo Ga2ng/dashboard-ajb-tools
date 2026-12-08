@@ -63,8 +63,16 @@ async function syncParsedExcelToSheets({
     new_records: 0,
     updated_records: 0,
     unchanged_records: 0,
+    deleted_records: 0,
     failed_records: 0
   };
+
+  const allActiveKeys = records
+    .filter((r) => r && r.po_number)
+    .map(
+      (r) =>
+        `${String(r.branch_name || '-').trim().toUpperCase()}||${String(r.po_number || '').trim().toUpperCase()}`
+    );
 
   for (let idx = 0; idx < batches.length; idx++) {
     const batch = batches[idx];
@@ -96,6 +104,9 @@ async function syncParsedExcelToSheets({
       totalBatches: batches.length,
       startedAt,
       isFinalBatch,
+      activeKeys: isFinalBatch ? allActiveKeys : null,
+      branchFilter: isFinalBatch ? parsedExcel.metadata?.branchFilter || '' : '',
+      supplierFilter: isFinalBatch ? parsedExcel.metadata?.supplierFilter || '' : '',
       trigger,
       profile
     });
@@ -104,6 +115,7 @@ async function syncParsedExcelToSheets({
     totals.new_records += Number(result.new_records || 0);
     totals.updated_records += Number(result.updated_records || 0);
     totals.unchanged_records += Number(result.unchanged_records || 0);
+    totals.deleted_records += Number(result.deleted_records || 0);
     totals.failed_records += Number(result.failed_records || 0);
   }
 

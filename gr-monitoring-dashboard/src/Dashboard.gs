@@ -415,6 +415,8 @@ function getDashboardData(filters) {
     if (stageFilter === 'PETTYCASH_SUDAH_RP') return it.is_pettycash && it.has_rp;
     if (stageFilter === 'SUDAH_GR') return it.has_gr;
     if (stageFilter === 'BELUM_GR') return !it.has_gr;
+    if (stageFilter === 'GR_BELUM_PI') return it.has_gr && !it.has_pi;
+    if (stageFilter === 'BELUM_GR_PI_RP') return !it.has_gr && !it.has_pi && !it.has_rp;
     if (stageFilter === 'SUDAH_PI') return it.has_pi;
     if (stageFilter === 'BELUM_PI') return !it.has_pi;
     if (stageFilter === 'SUDAH_PP') return it.has_pp;

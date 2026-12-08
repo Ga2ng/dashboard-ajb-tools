@@ -111,6 +111,9 @@ async function sendBatch({
   totalBatches,
   startedAt,
   isFinalBatch,
+  activeKeys,
+  branchFilter,
+  supplierFilter,
   trigger,
   profile = 'outlet'
 }) {
@@ -128,6 +131,9 @@ async function sendBatch({
       batch_index: batchIndex,
       total_batches: totalBatches,
       is_final_batch: isFinalBatch,
+      active_keys: activeKeys || null,
+      branch_filter: branchFilter || '',
+      supplier_filter: supplierFilter || '',
       started_at: startedAt,
       trigger: trigger || 'SCRIPT',
       records

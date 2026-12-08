@@ -86,21 +86,22 @@
         </div>
 
         <div class="field">
-          <label for="filterStage">Status Tahapan</label>
+          <label for="filterStage">Document Status</label>
           <select id="filterStage">
-            <option value="ALL">Semua PO</option>
-            <option value="SUDAH_GR">Sudah GR</option>
-            <option value="BELUM_GR">Belum GR</option>
-            <option value="SUDAH_PI">Sudah PI (Invoice)</option>
-            <option value="BELUM_PI">Belum PI (Invoice)</option>
-            <option value="SUDAH_PP">Sudah PP (Payment)</option>
-            <option value="BELUM_PP">Belum PP (Payment)</option>
-            <option value="SUDAH_RP">Sudah Release Payment</option>
-            <option value="BELUM_RP">Belum Release Payment</option>
-            <option value="PETTYCASH">Khusus Pettycash (SHOPEE ONLINE)</option>
-            <option value="PETTYCASH_BELUM_PI">Pettycash &mdash; Belum PI</option>
-            <option value="PETTYCASH_BELUM_RP">Pettycash &mdash; Belum Release Payment</option>
-            <option value="PETTYCASH_SUDAH_RP">Pettycash &mdash; Sudah Release Payment</option>
+            <option value="ALL">All PO</option>
+            <option value="SUDAH_GR">GR Completed</option>
+            <option value="BELUM_GR">Pending GR</option>
+            <option value="GR_BELUM_PI">GR Done &mdash; Pending PI</option>
+            <option value="SUDAH_PI">PI Completed</option>
+            <option value="BELUM_PI">Pending PI</option>
+            <option value="SUDAH_PP">PP Completed</option>
+            <option value="BELUM_PP">Pending PP</option>
+            <option value="SUDAH_RP">Payment Released</option>
+            <option value="BELUM_RP">Pending Release</option>
+            <option value="PETTYCASH">Pettycash Only (SHOPEE ONLINE)</option>
+            <option value="PETTYCASH_BELUM_PI">Pettycash &mdash; Pending PI</option>
+            <option value="PETTYCASH_BELUM_RP">Pettycash &mdash; Pending Release</option>
+            <option value="PETTYCASH_SUDAH_RP">Pettycash &mdash; Payment Released</option>
           </select>
         </div>
 
@@ -138,7 +139,7 @@
 
       <div class="surface kpi-card" data-quick-stage="SUDAH_GR">
         <div class="kpi-head">
-          <span class="kpi-title">2. Sudah GR</span>
+          <span class="kpi-title">2. GR Completed</span>
           <span class="pill pill-gr" id="kpiGrPct">0%</span>
         </div>
         <div class="kpi-value">
@@ -150,13 +151,13 @@
         </div>
         <div class="kpi-foot">
           <span id="kpiGrNominal">Rp 0</span>
-          <span class="pending-hint">Belum: <strong id="kpiBelumGr">0</strong></span>
+          <span class="pending-hint">Pending: <strong id="kpiBelumGr">0</strong></span>
         </div>
       </div>
 
       <div class="surface kpi-card" data-quick-stage="SUDAH_PI">
         <div class="kpi-head">
-          <span class="kpi-title">3. Sudah PI</span>
+          <span class="kpi-title">3. PI Completed</span>
           <span class="pill pill-pi" id="kpiPiPct">0%</span>
         </div>
         <div class="kpi-value">
@@ -168,13 +169,13 @@
         </div>
         <div class="kpi-foot">
           <span id="kpiPiNominal">Rp 0</span>
-          <span class="pending-hint">Belum: <strong id="kpiBelumPi">0</strong></span>
+          <span class="pending-hint">Pending: <strong id="kpiBelumPi">0</strong></span>
         </div>
       </div>
 
       <div class="surface kpi-card" data-quick-stage="SUDAH_PP">
         <div class="kpi-head">
-          <span class="kpi-title">4. Sudah PP</span>
+          <span class="kpi-title">4. PP Completed</span>
           <span class="pill pill-pp" id="kpiPpPct">0%</span>
         </div>
         <div class="kpi-value">
@@ -186,13 +187,13 @@
         </div>
         <div class="kpi-foot">
           <span id="kpiPpNominal">Rp 0</span>
-          <span class="pending-hint">Belum: <strong id="kpiBelumPp">0</strong></span>
+          <span class="pending-hint">Pending: <strong id="kpiBelumPp">0</strong></span>
         </div>
       </div>
 
       <div class="surface kpi-card" data-quick-stage="SUDAH_RP">
         <div class="kpi-head">
-          <span class="kpi-title">5. Release Payment</span>
+          <span class="kpi-title">5. Payment Released</span>
           <span class="pill pill-rp" id="kpiRpPct">0%</span>
         </div>
         <div class="kpi-value">
@@ -204,7 +205,7 @@
         </div>
         <div class="kpi-foot">
           <span id="kpiRpNominal">Rp 0</span>
-          <span class="pending-hint">Belum: <strong id="kpiBelumRp">0</strong></span>
+          <span class="pending-hint">Pending: <strong id="kpiBelumRp">0</strong></span>
         </div>
       </div>
     </section>
@@ -390,7 +391,7 @@
     </section>
 
     <!-- Detailed PO Table with Sorting & Search -->
-    <section class="surface section-card">
+    <section class="surface section-card" id="poTableSection">
       <div class="section-header">
         <div>
           <h2>Daftar Dokumen PO &rarr; Release Payment</h2>
@@ -413,6 +414,29 @@
             <option value="outlet_asc">Urutkan: Outlet (A &rarr; Z)</option>
           </select>
         </div>
+      </div>
+
+      <!-- 1-Click Quick Pending Finder Bar (Per Outlet/Branch Aktif) -->
+      <div class="quick-pending-bar" id="quickPendingBar">
+        <span class="qp-label">Quick Pending Filter (<strong id="qpActiveBranchLabel">All Outlets</strong>):</span>
+        <button type="button" class="qp-btn active" data-qp-stage="ALL">
+          All PO <span class="qp-count" id="qpCountAll">0</span>
+        </button>
+        <button type="button" class="qp-btn qp-gr" data-qp-stage="BELUM_GR">
+          Pending GR <span class="qp-count" id="qpCountBelumGr">0</span>
+        </button>
+        <button type="button" class="qp-btn qp-pi" data-qp-stage="BELUM_PI">
+          Pending PI <span class="qp-count" id="qpCountBelumPi">0</span>
+        </button>
+        <button type="button" class="qp-btn qp-grpi" data-qp-stage="GR_BELUM_PI">
+          GR Done, Pending PI
+        </button>
+        <button type="button" class="qp-btn qp-pp" data-qp-stage="BELUM_PP">
+          Pending PP <span class="qp-count" id="qpCountBelumPp">0</span>
+        </button>
+        <button type="button" class="qp-btn qp-rp" data-qp-stage="BELUM_RP">
+          Pending Release <span class="qp-count" id="qpCountBelumRp">0</span>
+        </button>
       </div>
 
       <div class="table-container">

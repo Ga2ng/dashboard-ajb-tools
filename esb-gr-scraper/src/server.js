@@ -342,7 +342,7 @@ async function handleApi(req, res) {
         addLog(
           profile,
           'success',
-          `[PO] Import Excel ke Spreadsheet selesai (${summary.sync_id}): Total=${summary.total_found}, Baru=${summary.new_records}, Update=${summary.updated_records}`
+          `[PO] Import Excel ke Spreadsheet selesai (${summary.sync_id}): Total=${summary.total_found}, Baru=${summary.new_records}, Update=${summary.updated_records}, Dihapus=${summary.deleted_records || 0}`
         );
 
         return sendJson(res, 200, { ok: true, summary });
@@ -457,7 +457,7 @@ async function handleApi(req, res) {
             addLog(
               profile,
               'success',
-              `[PO] Sync Spreadsheet selesai (${summary.sync_id}): Baru=${summary.new_records}, Update=${summary.updated_records}`
+              `[PO] Sync Spreadsheet selesai (${summary.sync_id}): Baru=${summary.new_records}, Update=${summary.updated_records}, Dihapus=${summary.deleted_records || 0}`
             );
           } else {
             runtimeState.lastResult = {

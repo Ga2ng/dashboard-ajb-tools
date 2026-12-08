@@ -93,6 +93,7 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     generatedAt: '',
     periodText: '',
     branchFilter: '',
+    supplierFilter: '',
     reportMode: '',
     generatedBy: ''
   };
@@ -106,6 +107,7 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     if (/^generated$/i.test(col0)) metadata.generatedAt = col1;
     if (/^period$/i.test(col0)) metadata.periodText = col1;
     if (/^branch$/i.test(col0)) metadata.branchFilter = col1;
+    if (/^supplier$/i.test(col0)) metadata.supplierFilter = col1;
     if (/^report mode$/i.test(col0)) metadata.reportMode = col1;
     if (/^generated username$/i.test(col0)) metadata.generatedBy = col1;
 

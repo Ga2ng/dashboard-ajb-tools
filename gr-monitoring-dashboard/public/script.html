@@ -235,10 +235,37 @@
                 <span class="stage-stat"><strong>${formatRupiah(o.pettycash_nominal || 0)}</strong></span>
               </div>
             </div>
+
+            <div class="outlet-pending-actions">
+              <button type="button" class="op-chip ${o.belum_gr > 0 ? 'has-pending-gr' : ''} ${isSelected && el('filterStage').value === 'BELUM_GR' ? 'active' : ''}" data-op-branch="${o.branch_name}" data-op-stage="BELUM_GR" title="Filter Pending GR at ${o.branch_name}">
+                No GR: ${o.belum_gr}
+              </button>
+              <button type="button" class="op-chip ${o.belum_pi > 0 ? 'has-pending-pi' : ''} ${isSelected && el('filterStage').value === 'BELUM_PI' ? 'active' : ''}" data-op-branch="${o.branch_name}" data-op-stage="BELUM_PI" title="Filter Pending PI at ${o.branch_name}">
+                No PI: ${o.belum_pi}
+              </button>
+              <button type="button" class="op-chip ${o.belum_rp > 0 ? 'has-pending-rp' : ''} ${isSelected && el('filterStage').value === 'BELUM_RP' ? 'active' : ''}" data-op-branch="${o.branch_name}" data-op-stage="BELUM_RP" title="Filter Pending Release at ${o.branch_name}">
+                No RP: ${o.belum_rp}
+              </button>
+            </div>
           </div>
         `;
       })
       .join('');
+
+    grid.querySelectorAll('.op-chip').forEach((chip) => {
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const branch = chip.getAttribute('data-op-branch');
+        const stage = chip.getAttribute('data-op-stage');
+        const same = el('filterOutlet').value === branch && el('filterStage').value === stage;
+        el('filterOutlet').value = same ? 'ALL' : branch;
+        el('filterStage').value = same ? 'ALL' : stage;
+        loadData();
+        if (!same) {
+          el('poTableSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
 
     grid.querySelectorAll('.outlet-card').forEach((card) => {
       card.addEventListener('click', () => {
@@ -549,19 +576,19 @@
       .map((r) => {
         const grCell = r.has_gr
           ? `<span class="doc-primary">${r.gr_number}</span><span class="doc-sub">${r.gr_date || '-'}</span>`
-          : `<span class="pill pill-pending">Belum GR</span>`;
+          : `<span class="pill pill-pending">Pending GR</span>`;
 
         const piCell = r.has_pi
           ? `<span class="doc-primary">${r.pi_number}</span><span class="doc-sub">${r.pi_date || '-'}</span>`
-          : `<span class="pill pill-wait">Belum PI</span>`;
+          : `<span class="pill pill-wait">Pending PI</span>`;
 
         const ppCell = r.has_pp
           ? `<span class="doc-primary">${r.pp_number}</span><span class="doc-sub">${r.pp_date || '-'}</span>`
-          : `<span class="pill pill-neutral">Belum PP</span>`;
+          : `<span class="pill pill-neutral">Pending PP</span>`;
 
         const rpCell = r.has_rp
           ? `<span class="doc-primary">${r.rp_date || '-'}</span><span class="doc-sub">${r.rp_number || 'Released'}</span>`
-          : `<span class="pill pill-neutral">Belum Release</span>`;
+          : `<span class="pill pill-neutral">Pending Release</span>`;
 
         return `
           <tr>
@@ -636,6 +663,25 @@
     el('kpiRpNominal').textContent = formatRupiah(ov.rpNominal);
     el('kpiBelumRp').textContent = ov.belumRp;
 
+    // Update Quick Pending Finder Bar counts & active highlight
+    const activeBranchVal = el('filterOutlet').value;
+    el('qpActiveBranchLabel').textContent =
+      activeBranchVal === 'ALL'
+        ? activeScope === 'central'
+          ? 'All Central Branches'
+          : 'All Outlets'
+        : activeBranchVal;
+    el('qpCountAll').textContent = ov.totalPo;
+    el('qpCountBelumGr').textContent = ov.belumGr;
+    el('qpCountBelumPi').textContent = ov.belumPi;
+    el('qpCountBelumPp').textContent = ov.belumPp;
+    el('qpCountBelumRp').textContent = ov.belumRp;
+
+    const currentStageVal = el('filterStage').value;
+    document.querySelectorAll('.qp-btn[data-qp-stage]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-qp-stage') === currentStageVal);
+    });
+
     populateDropdownOptions(data.options || {});
 
     outletProgressData = data.outletProgress || [];
@@ -667,7 +713,7 @@
               <td class="num">${h.sudah_pi}</td>
               <td class="num">${h.sudah_pp}</td>
               <td class="num">${h.sudah_rp}</td>
-              <td><span class="pill ${h.status === 'Success' ? 'pill-gr' : 'pill-wait'}">${h.status === 'Success' ? 'Berhasil' : h.status}</span></td>
+              <td><span class="pill ${h.status === 'Success' ? 'pill-gr' : 'pill-wait'}">${h.status}</span></td>
             </tr>
           `;
         })
@@ -740,6 +786,13 @@
     el('filterOutlet').addEventListener('change', loadData);
     el('filterStage').addEventListener('change', loadData);
     el('filterSupplier').addEventListener('change', loadData);
+
+    document.querySelectorAll('.qp-btn[data-qp-stage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        el('filterStage').value = btn.getAttribute('data-qp-stage');
+        loadData();
+      });
+    });
 
     document.querySelectorAll('.kpi-card[data-quick-stage], .pc-stat-box[data-quick-stage], .pc-flow-item[data-quick-stage]').forEach((card) => {
       card.addEventListener('click', () => {

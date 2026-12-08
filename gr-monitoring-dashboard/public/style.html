@@ -1150,6 +1150,151 @@
     box-shadow: 0 0 0 1px #0d9488;
   }
 
+  /* Quick Pending Chips inside Outlet/Branch Cards */
+  .outlet-pending-actions {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+    padding-top: 6px;
+    border-top: 1px solid #f1f5f9;
+  }
+
+  .op-chip {
+    border: 1px solid var(--border);
+    background: #ffffff;
+    border-radius: 6px;
+    padding: 4px 5px;
+    font-family: inherit;
+    font-size: 0.69rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.14s ease;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .op-chip:hover {
+    border-color: #94a3b8;
+    background: #f8fafc;
+  }
+
+  .op-chip.has-pending-gr {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #b91c1c;
+  }
+
+  .op-chip.has-pending-pi {
+    border-color: #fde68a;
+    background: #fffbeb;
+    color: #b45309;
+  }
+
+  .op-chip.has-pending-rp {
+    border-color: #bae6fd;
+    background: #f0f9ff;
+    color: #0369a1;
+  }
+
+  .op-chip.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
+  }
+
+  /* Quick Pending Finder Bar above PO Table */
+  .quick-pending-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+  }
+
+  .qp-label {
+    font-size: 0.77rem;
+    color: var(--muted);
+    margin-right: 4px;
+  }
+
+  .qp-label strong {
+    color: var(--text);
+  }
+
+  .qp-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 31px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: #ffffff;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .qp-btn:hover {
+    border-color: #94a3b8;
+    color: var(--text);
+  }
+
+  .qp-btn.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
+  }
+
+  .qp-btn.qp-gr.active {
+    background: #dc2626;
+    border-color: #dc2626;
+  }
+
+  .qp-btn.qp-pi.active,
+  .qp-btn.qp-grpi.active {
+    background: #d97706;
+    border-color: #d97706;
+  }
+
+  .qp-btn.qp-pp.active {
+    background: #7c3aed;
+    border-color: #7c3aed;
+  }
+
+  .qp-btn.qp-rp.active {
+    background: #0284c7;
+    border-color: #0284c7;
+  }
+
+  .qp-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: var(--text);
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+
+  .qp-btn.active .qp-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+  }
+
   .outlet-top {
     display: flex;
     justify-content: space-between;
