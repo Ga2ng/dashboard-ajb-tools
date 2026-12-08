@@ -393,20 +393,20 @@ function processSyncBatch(payload) {
         newCount++;
       } else if (existIdx >= 0) {
         const cur = existingRows[existIdx];
-        // Laporan lama tidak boleh menimpa data dari laporan yang lebih baru
-        const curReportAt = String(cur[27] || '');
-        if (recReportAt && curReportAt && recReportAt < curReportAt) {
-          unchangedCount++;
-          continue;
-        }
+        // Sinkronisasi murni: jika ada pembaruan data pada PO yang sama, langsung overwrite bersih tanpa duplikat
         const changed =
+          String(cur[1] || '') !== poDate ||
+          String(cur[3] || '') !== supplierName ||
           String(cur[6] || '') !== flowStage ||
           String(cur[7] || '') !== isGr ||
           String(cur[8] || '') !== grNumber ||
+          String(cur[9] || '') !== grDate ||
           String(cur[11] || '') !== isPi ||
           String(cur[12] || '') !== piNumber ||
+          String(cur[13] || '') !== piDate ||
           String(cur[15] || '') !== isPp ||
           String(cur[16] || '') !== ppNumber ||
+          String(cur[17] || '') !== ppDate ||
           String(cur[19] || '') !== isRp ||
           String(cur[20] || '') !== rpNumber ||
           String(cur[21] || '') !== rpDate ||

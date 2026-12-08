@@ -227,38 +227,120 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     if (!entry.pr_number && prNum) entry.pr_number = prNum;
 
     const grNum = String(r[col.grNumber] || '').trim();
-    if (grNum && !entry.grMap.has(grNum)) {
-      entry.grMap.set(grNum, {
-        date: normalizeDate(r[col.grDate]),
-        total: parseEsbAmount(r[col.grTotal])
-      });
+    const grLineTotal = parseEsbAmount(r[col.grTotal]);
+    if (grNum) {
+      if (!entry.grMap.has(grNum)) {
+        entry.grMap.set(grNum, {
+          date: normalizeDate(r[col.grDate]),
+          total: grLineTotal,
+          lineGroups: new Map()
+        });
+      }
+      if (col.product >= 0) {
+        const gObj = entry.grMap.get(grNum);
+        const grDocSig = [
+          String(r[col.piNumber] || '').trim(),
+          String(r[col.ppNumber] || '').trim(),
+          col.rpNumber >= 0 ? String(r[col.rpNumber] || '').trim() : ''
+        ].join('|');
+        const grLineKey = [
+          String(r[col.product] || '').trim(),
+          col.unit >= 0 ? String(r[col.unit] || '').trim() : '',
+          col.qty >= 0 ? String(r[col.qty] || '').trim() : '',
+          grLineTotal
+        ].join('|');
+        if (!gObj.lineGroups.has(grDocSig)) gObj.lineGroups.set(grDocSig, new Map());
+        const gmMap = gObj.lineGroups.get(grDocSig);
+        const prev = gmMap.get(grLineKey) || { count: 0, total: grLineTotal };
+        prev.count += 1;
+        gmMap.set(grLineKey, prev);
+      }
     }
 
     const piNum = String(r[col.piNumber] || '').trim();
-    if (piNum && !entry.piMap.has(piNum)) {
-      entry.piMap.set(piNum, {
-        date: normalizeDate(r[col.piDate]),
-        total: parseEsbAmount(r[col.piTotal])
-      });
+    const piLineTotal = parseEsbAmount(r[col.piTotal]);
+    if (piNum) {
+      if (!entry.piMap.has(piNum)) {
+        entry.piMap.set(piNum, {
+          date: normalizeDate(r[col.piDate]),
+          total: piLineTotal,
+          lineGroups: new Map()
+        });
+      }
+      if (col.product >= 0) {
+        const pObj = entry.piMap.get(piNum);
+        const piDocSig = [
+          String(r[col.ppNumber] || '').trim(),
+          col.rpNumber >= 0 ? String(r[col.rpNumber] || '').trim() : ''
+        ].join('|');
+        const piLineKey = [
+          String(r[col.product] || '').trim(),
+          col.unit >= 0 ? String(r[col.unit] || '').trim() : '',
+          col.qty >= 0 ? String(r[col.qty] || '').trim() : '',
+          piLineTotal
+        ].join('|');
+        if (!pObj.lineGroups.has(piDocSig)) pObj.lineGroups.set(piDocSig, new Map());
+        const pmMap = pObj.lineGroups.get(piDocSig);
+        const prev = pmMap.get(piLineKey) || { count: 0, total: piLineTotal };
+        prev.count += 1;
+        pmMap.set(piLineKey, prev);
+      }
     }
 
     const ppNum = String(r[col.ppNumber] || '').trim();
-    if (ppNum && !entry.ppMap.has(ppNum)) {
-      entry.ppMap.set(ppNum, {
-        date: normalizeDate(r[col.ppDate]),
-        total: parseEsbAmount(r[col.ppTotal])
-      });
+    const ppLineTotal = parseEsbAmount(r[col.ppTotal]);
+    if (ppNum) {
+      if (!entry.ppMap.has(ppNum)) {
+        entry.ppMap.set(ppNum, {
+          date: normalizeDate(r[col.ppDate]),
+          total: ppLineTotal,
+          lineGroups: new Map()
+        });
+      }
+      if (col.product >= 0) {
+        const ppObj = entry.ppMap.get(ppNum);
+        const ppDocSig = col.rpNumber >= 0 ? String(r[col.rpNumber] || '').trim() : '';
+        const ppLineKey = [
+          String(r[col.product] || '').trim(),
+          col.unit >= 0 ? String(r[col.unit] || '').trim() : '',
+          col.qty >= 0 ? String(r[col.qty] || '').trim() : '',
+          ppLineTotal
+        ].join('|');
+        if (!ppObj.lineGroups.has(ppDocSig)) ppObj.lineGroups.set(ppDocSig, new Map());
+        const ppmMap = ppObj.lineGroups.get(ppDocSig);
+        const prev = ppmMap.get(ppLineKey) || { count: 0, total: ppLineTotal };
+        prev.count += 1;
+        ppmMap.set(ppLineKey, prev);
+      }
     }
 
     const rpNum = col.rpNumber >= 0 ? String(r[col.rpNumber] || '').trim() : '';
     const rpDateVal = col.rpDate >= 0 ? normalizeDate(r[col.rpDate]) : '';
+    const rpLineTotal = col.rpTotal >= 0 ? parseEsbAmount(r[col.rpTotal]) : 0;
     const rpKey = rpNum || (rpDateVal ? `DATE:${rpDateVal}` : '');
-    if (rpKey && !entry.rpMap.has(rpKey)) {
-      entry.rpMap.set(rpKey, {
-        number: rpNum,
-        date: rpDateVal,
-        total: col.rpTotal >= 0 ? parseEsbAmount(r[col.rpTotal]) : 0
-      });
+    if (rpKey) {
+      if (!entry.rpMap.has(rpKey)) {
+        entry.rpMap.set(rpKey, {
+          number: rpNum,
+          date: rpDateVal,
+          total: rpLineTotal,
+          lineGroups: new Map()
+        });
+      }
+      if (col.product >= 0) {
+        const rpObj = entry.rpMap.get(rpKey);
+        const rpLineKey = [
+          String(r[col.product] || '').trim(),
+          col.unit >= 0 ? String(r[col.unit] || '').trim() : '',
+          col.qty >= 0 ? String(r[col.qty] || '').trim() : '',
+          rpLineTotal
+        ].join('|');
+        if (!rpObj.lineGroups.has('ALL')) rpObj.lineGroups.set('ALL', new Map());
+        const rpmMap = rpObj.lineGroups.get('ALL');
+        const prev = rpmMap.get(rpLineKey) || { count: 0, total: rpLineTotal };
+        prev.count += 1;
+        rpmMap.set(rpLineKey, prev);
+      }
     }
 
     const retNum = col.retNumber >= 0 ? String(r[col.retNumber] || '').trim() : '';
@@ -281,37 +363,54 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
   let sudahPpCount = 0;
   let sudahRpCount = 0;
 
+  function sumDeduplicatedLineGroups(lineGroups, fallbackTotal) {
+    if (!lineGroups || lineGroups.size === 0) return fallbackTotal || 0;
+    const mult = new Map();
+    for (const g of lineGroups.values()) {
+      for (const [lk, v] of g.entries()) {
+        const cur = mult.get(lk);
+        if (!cur || v.count > cur.count) mult.set(lk, { count: v.count, total: v.total });
+      }
+    }
+    let sum = 0;
+    for (const v of mult.values()) sum += v.total * v.count;
+    return sum > 0 ? sum : fallbackTotal || 0;
+  }
+
   for (const item of poMap.values()) {
     if (item.lineGroups.size > 0) {
-      // Total PO = jumlah semua baris produk unik (multiplicity = kemunculan terbanyak dalam 1 grup dokumen)
-      const mult = new Map();
-      for (const g of item.lineGroups.values()) {
-        for (const [lk, v] of g.entries()) {
-          const cur = mult.get(lk);
-          if (!cur || v.count > cur.count) mult.set(lk, { count: v.count, total: v.total });
-        }
-      }
-      let sumLines = 0;
-      for (const v of mult.values()) sumLines += v.total * v.count;
+      const sumLines = sumDeduplicatedLineGroups(item.lineGroups, item.po_total);
       if (sumLines > 0) item.po_total = sumLines;
     }
 
     const grNumbers = Array.from(item.grMap.keys());
     const grDates = Array.from(item.grMap.values()).map((x) => x.date).filter(Boolean).sort();
-    const grTotal = Array.from(item.grMap.values()).reduce((s, x) => s + x.total, 0);
+    const grTotal = Array.from(item.grMap.values()).reduce(
+      (s, x) => s + sumDeduplicatedLineGroups(x.lineGroups, x.total),
+      0
+    );
 
     const piNumbers = Array.from(item.piMap.keys());
     const piDates = Array.from(item.piMap.values()).map((x) => x.date).filter(Boolean).sort();
-    const piTotal = Array.from(item.piMap.values()).reduce((s, x) => s + x.total, 0);
+    const piTotal = Array.from(item.piMap.values()).reduce(
+      (s, x) => s + sumDeduplicatedLineGroups(x.lineGroups, x.total),
+      0
+    );
 
     const ppNumbers = Array.from(item.ppMap.keys());
     const ppDates = Array.from(item.ppMap.values()).map((x) => x.date).filter(Boolean).sort();
-    const ppTotal = Array.from(item.ppMap.values()).reduce((s, x) => s + x.total, 0);
+    const ppTotal = Array.from(item.ppMap.values()).reduce(
+      (s, x) => s + sumDeduplicatedLineGroups(x.lineGroups, x.total),
+      0
+    );
 
     const rpValues = Array.from(item.rpMap.values());
     const rpNumbers = rpValues.map((x) => x.number).filter(Boolean);
     const rpDates = rpValues.map((x) => x.date).filter(Boolean).sort();
-    const rpTotal = rpValues.reduce((s, x) => s + x.total, 0);
+    const rpTotal = rpValues.reduce(
+      (s, x) => s + sumDeduplicatedLineGroups(x.lineGroups, x.total),
+      0
+    );
 
     const retNumbers = Array.from(item.retMap.keys());
     const retTotal = Array.from(item.retMap.values()).reduce((s, x) => s + x.total, 0);

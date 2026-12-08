@@ -23,26 +23,11 @@ function updateEsbPeriodPreview() {
   el('esbPeriodPreview').textContent = `${toDmyPreview(s)} - ${toDmyPreview(e)}`;
 }
 
-function applyPeriodShortcut(mode) {
+function initDefaultManualDates() {
   const now = new Date();
-  let start = new Date(now);
-  let end = new Date(now);
-
-  if (mode === '2days') {
-    start.setDate(now.getDate() - 1);
-  } else if (mode === '3days') {
-    start.setDate(now.getDate() - 2);
-  } else if (mode === '7days') {
-    start.setDate(now.getDate() - 6);
-  } else if (mode === 'mtd') {
-    start = new Date(now.getFullYear(), now.getMonth(), 1);
-  } else if (mode === 'lastmonth') {
-    start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    end = new Date(now.getFullYear(), now.getMonth(), 0);
-  }
-
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
   el('periodStart').value = formatLocalYmd(start);
-  el('periodEnd').value = formatLocalYmd(end);
+  el('periodEnd').value = formatLocalYmd(now);
   updateEsbPeriodPreview();
 }
 
@@ -396,15 +381,6 @@ function bindActions() {
     refreshState();
   });
 
-  // Shortcut tanggal PO
-  document.querySelectorAll('.chip[data-shortcut]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      document.querySelectorAll('.chip[data-shortcut]').forEach((c) => c.classList.remove('active'));
-      chip.classList.add('active');
-      applyPeriodShortcut(chip.dataset.shortcut);
-    });
-  });
-
   el('periodStart').addEventListener('change', updateEsbPeriodPreview);
   el('periodEnd').addEventListener('change', updateEsbPeriodPreview);
 
@@ -563,7 +539,7 @@ function bindActions() {
 
 switchProfile(currentProfile);
 initSoMonthYearSelectors();
-applyPeriodShortcut('mtd');
+initDefaultManualDates();
 bindActions();
 refreshState();
 setInterval(refreshState, 2000);

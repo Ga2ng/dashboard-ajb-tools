@@ -326,19 +326,109 @@ function parseImportedCentralExcelSheet(sheet) {
 }
 
 /**
- * Mengagregasi CENTRAL_RAW_LAST_EXPORT per Goods Receipt Number (menjumlahkan seluruh baris produk per GR).
+ * Mengagregasi sheet patokan ESB per Nomor GR.
+ * Mendukung 2 format sekaligus:
+ * 1. CENTRAL_PO_FLOW_DATA / PO_FLOW_DATA (PATOKAN UTAMA kumulatif — tidak pernah terhapus saat sync)
+ * 2. CENTRAL_RAW_LAST_EXPORT / RAW_LAST_EXPORT (opsional jika dipilih manual)
  */
 function parseRawLastExportByGr(rawSheet) {
   const lastRow = rawSheet.getLastRow();
   const lastCol = rawSheet.getLastColumn();
   if (lastRow < 2 || lastCol < 5) {
-    throw new Error('Sheet Raw Export "' + rawSheet.getName() + '" kosong.');
+    throw new Error('Sheet patokan ESB "' + rawSheet.getName() + '" kosong.');
   }
 
   const rawValues = rawSheet.getRange(1, 1, lastRow, lastCol).getValues();
   const dispValues = rawSheet.getRange(1, 1, lastRow, lastCol).getDisplayValues();
 
-  // Cari baris header (biasanya baris 5 di CENTRAL_RAW_LAST_EXPORT)
+  // Cek apakah format PO_FLOW_DATA (Header baris 1: PO_NUMBER ... GR_NUMBER ... GR_TOTAL)
+  const firstNorm = dispValues[0].map(function (c) {
+    return String(c || '').trim().toUpperCase();
+  });
+  const poFlowGrIdx = firstNorm.indexOf('GR_NUMBER');
+  if (poFlowGrIdx !== -1 && firstNorm.indexOf('PO_NUMBER') !== -1) {
+    const idxPo = firstNorm.indexOf('PO_NUMBER');
+    const idxBranch = firstNorm.indexOf('BRANCH_NAME');
+    const idxSupplier = firstNorm.indexOf('SUPPLIER_NAME');
+    const idxPoTotal = firstNorm.indexOf('PO_TOTAL');
+    const idxGrDate = firstNorm.indexOf('GR_DATE');
+    const idxGrTotal = firstNorm.indexOf('GR_TOTAL');
+    const idxPi = firstNorm.indexOf('PI_NUMBER');
+    const idxPp = firstNorm.indexOf('PP_NUMBER');
+    const idxRp = firstNorm.indexOf('RP_NUMBER');
+
+    const byGr = {};
+    for (let r = 1; r < dispValues.length; r++) {
+      const dispRow = dispValues[r];
+      const rawRow = rawValues[r];
+      const grCell = String(dispRow[poFlowGrIdx] || '').trim();
+      if (!grCell) continue;
+
+      const grParts = grCell
+        .split(/[,;]+/)
+        .map(function (x) {
+          return addonNormalizeGr(x);
+        })
+        .filter(Boolean);
+      if (grParts.length === 0) continue;
+
+      const grTot =
+        idxGrTotal >= 0
+          ? addonParseMoney(
+              rawRow[idxGrTotal] !== '' && rawRow[idxGrTotal] !== null
+                ? rawRow[idxGrTotal]
+                : dispRow[idxGrTotal]
+            )
+          : 0;
+      const poTot =
+        idxPoTotal >= 0
+          ? addonParseMoney(
+              rawRow[idxPoTotal] !== '' && rawRow[idxPoTotal] !== null
+                ? rawRow[idxPoTotal]
+                : dispRow[idxPoTotal]
+            )
+          : 0;
+      const effectiveTotal = grTot > 0 ? grTot : poTot;
+
+      const poNum = idxPo >= 0 ? String(dispRow[idxPo] || '').trim() : '';
+      const piNum = idxPi >= 0 ? String(dispRow[idxPi] || '').trim() : '';
+      const ppNum = idxPp >= 0 ? String(dispRow[idxPp] || '').trim() : '';
+      const rpNum = idxRp >= 0 ? String(dispRow[idxRp] || '').trim() : '';
+      const supplier = idxSupplier >= 0 ? String(dispRow[idxSupplier] || '').trim() : '';
+      const branch = idxBranch >= 0 ? String(dispRow[idxBranch] || '').trim() : '';
+      const grDate =
+        idxGrDate >= 0 ? formatDateYmd(rawRow[idxGrDate] || dispRow[idxGrDate]) : '';
+
+      for (let g = 0; g < grParts.length; g++) {
+        const grNum = grParts[g];
+        if (!byGr[grNum]) {
+          byGr[grNum] = {
+            grNumber: grNum,
+            grDate: grDate,
+            supplier: supplier,
+            branch: branch,
+            grTotal: 0,
+            products: [],
+            poNumbers: {},
+            piNumbers: {},
+            ppNumbers: {},
+            rpNumbers: {},
+            lineCount: 0
+          };
+        }
+        const entry = byGr[grNum];
+        entry.grTotal = Math.round((entry.grTotal + effectiveTotal) * 100) / 100;
+        entry.lineCount += 1;
+        if (poNum) entry.poNumbers[poNum] = true;
+        if (piNum) entry.piNumbers[piNum] = true;
+        if (ppNum) entry.ppNumbers[ppNum] = true;
+        if (rpNum) entry.rpNumbers[rpNum] = true;
+      }
+    }
+    return byGr;
+  }
+
+  // Fallback format RAW_LAST_EXPORT (header biasanya di baris 5: Goods Receipt Number)
   let headerRowIdx = -1;
   let colMap = null;
   for (let r = 0; r < Math.min(15, dispValues.length); r++) {
@@ -368,7 +458,9 @@ function parseRawLastExportByGr(rawSheet) {
 
   if (headerRowIdx === -1 || !colMap) {
     throw new Error(
-      'Header "Goods Receipt Number" tidak ditemukan pada sheet "' + rawSheet.getName() + '".'
+      'Header "GR_NUMBER" / "Goods Receipt Number" tidak ditemukan pada sheet "' +
+        rawSheet.getName() +
+        '".'
     );
   }
 
@@ -437,7 +529,7 @@ function parseRawLastExportByGr(rawSheet) {
 function addonRunCentralComparison(params) {
   const p = params || {};
   const excelSheetName = String(p.excelSheetName || '').trim();
-  const rawSheetName = String(p.rawSheetName || 'CENTRAL_RAW_LAST_EXPORT').trim();
+  const rawSheetName = String(p.rawSheetName || 'CENTRAL_PO_FLOW_DATA').trim();
   const toleranceRp = Math.max(0, Number(p.toleranceRp !== undefined ? p.toleranceRp : 10));
   const includeMissingFromExcel = p.includeMissingFromExcel !== false;
 

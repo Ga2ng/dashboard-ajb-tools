@@ -289,7 +289,7 @@
       </div>
 
       <div class="field">
-        <label for="selRawSheet">2. Pilih Sheet Pembanding (Raw ESB)</label>
+        <label for="selRawSheet">2. Pilih Sheet Patokan ESB (Default: CENTRAL_PO_FLOW_DATA)</label>
         <select id="selRawSheet"></select>
       </div>
 
@@ -424,9 +424,11 @@
         rawSel.appendChild(opt2);
       });
 
-      // Default pembanding: CENTRAL_RAW_LAST_EXPORT
+      // Default pembanding utama: CENTRAL_PO_FLOW_DATA (database permanen & kumulatif)
       if (prevRaw && allSheets.some((s) => s.name === prevRaw)) {
         rawSel.value = prevRaw;
+      } else if (allSheets.some((s) => s.name === 'CENTRAL_PO_FLOW_DATA')) {
+        rawSel.value = 'CENTRAL_PO_FLOW_DATA';
       } else if (allSheets.some((s) => s.name === 'CENTRAL_RAW_LAST_EXPORT')) {
         rawSel.value = 'CENTRAL_RAW_LAST_EXPORT';
       }
