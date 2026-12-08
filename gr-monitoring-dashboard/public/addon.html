@@ -205,6 +205,8 @@
     .stat-pill.bad strong { color: #b91c1c; }
     .stat-pill.warn strong { color: #c2410c; }
     .stat-pill.ok strong { color: #15803d; }
+    .stat-pill.ongkir { background: #eff6ff; border-color: #93c5fd; }
+    .stat-pill.ongkir strong { color: #1d4ed8; }
 
     .sheet-list {
       max-height: 290px;
@@ -323,6 +325,10 @@
         <div class="stat-pill bad">
           <span>Harga Beda (Selisih)</span>
           <strong id="stHargaBeda">0</strong>
+        </div>
+        <div class="stat-pill ongkir">
+          <span>Harga Beda (Ongkir)</span>
+          <strong id="stOngkir">0</strong>
         </div>
         <div class="stat-pill bad">
           <span>GR Tidak Ada di ESB</span>
@@ -641,6 +647,7 @@
             `Sheet hasil dibuat: <strong>${res.outputSheetName}</strong> (${res.totalExcelRows} baris Excel vs ${res.totalRawGrUnique} GR ESB Raw)`;
           el('stCocok').textContent = res.counts.cocok;
           el('stHargaBeda').textContent = res.counts.hargaBeda;
+          el('stOngkir').textContent = res.counts.adaOngkir || 0;
           el('stNoEsb').textContent = res.counts.tidakAdaDiEsb;
           el('stNoExcel').textContent = res.counts.tidakAdaDiExcel;
           el('compareResultBox').classList.remove('hidden');
