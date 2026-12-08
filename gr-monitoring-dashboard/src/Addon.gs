@@ -801,11 +801,15 @@ function addonRunCentralComparison(params) {
       .getRange(startDataRow, 1, bodyValues.length, tableHeaders.length)
       .setValues(bodyValues);
 
-    // Format angka & warna status per baris (Biru khusus HARGA BEDA (ONGKIR))
+    // Format angka & warna status per baris:
+    // Merah = GR TIDAK ADA DI ESB | Kuning = HARGA BEDA (SELISIH) | Biru = HARGA BEDA (ONGKIR) | Hijau = COCOK
     outSheet.getRange(startDataRow, 11, bodyValues.length, 4).setNumberFormat('#,##0');
 
     const rowBgColors = auditRows.map(function (a) {
-      const bg = a.isOngkirDiff ? '#eff6ff' : '#ffffff';
+      let bg = '#ffffff';
+      if (a.status === 'GR TIDAK ADA DI ESB RAW') bg = '#fff5f5';
+      else if (a.status === 'HARGA BEDA (SELISIH)') bg = '#fefce8';
+      else if (a.isOngkirDiff) bg = '#eff6ff';
       const arr = [];
       for (let c = 0; c < tableHeaders.length; c++) arr.push(bg);
       return arr;
@@ -813,15 +817,17 @@ function addonRunCentralComparison(params) {
     outSheet.getRange(startDataRow, 1, bodyValues.length, tableHeaders.length).setBackgrounds(rowBgColors);
 
     const statusColors = auditRows.map(function (a) {
+      if (a.status === 'GR TIDAK ADA DI ESB RAW') return ['#fee2e2'];
+      if (a.status === 'HARGA BEDA (SELISIH)') return ['#fef08a'];
       if (a.isOngkirDiff) return ['#bfdbfe'];
       if (a.status === 'COCOK (OK)') return ['#dcfce7'];
-      if (a.status === 'HARGA BEDA (SELISIH)' || a.status === 'GR TIDAK ADA DI ESB RAW') return ['#fee2e2'];
       return ['#ffedd5'];
     });
     const statusFontColors = auditRows.map(function (a) {
+      if (a.status === 'GR TIDAK ADA DI ESB RAW') return ['#991b1b'];
+      if (a.status === 'HARGA BEDA (SELISIH)') return ['#854d0e'];
       if (a.isOngkirDiff) return ['#1e3a8a'];
       if (a.status === 'COCOK (OK)') return ['#166534'];
-      if (a.status === 'HARGA BEDA (SELISIH)' || a.status === 'GR TIDAK ADA DI ESB RAW') return ['#991b1b'];
       return ['#9a3412'];
     });
     outSheet

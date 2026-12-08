@@ -202,7 +202,10 @@
 
     .stat-pill span { font-size: 10.5px; color: var(--muted); }
     .stat-pill strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+    .stat-pill.bad { background: #fff5f5; border-color: #fca5a5; }
     .stat-pill.bad strong { color: #b91c1c; }
+    .stat-pill.diff { background: #fefce8; border-color: #fde047; }
+    .stat-pill.diff strong { color: #a16207; }
     .stat-pill.warn strong { color: #c2410c; }
     .stat-pill.ok strong { color: #15803d; }
     .stat-pill.ongkir { background: #eff6ff; border-color: #93c5fd; }
@@ -322,8 +325,8 @@
           <span>Cocok (OK)</span>
           <strong id="stCocok">0</strong>
         </div>
-        <div class="stat-pill bad">
-          <span>Harga Beda (Selisih)</span>
+        <div class="stat-pill diff">
+          <span>Harga Beda (Kuning)</span>
           <strong id="stHargaBeda">0</strong>
         </div>
         <div class="stat-pill ongkir">
