@@ -42,6 +42,7 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
   const defaultRange = getCurrentMonthRangeWib();
   const startDate = f.startDate ? String(f.startDate).slice(0, 10) : defaultRange.startDate;
   const endDate = f.endDate ? String(f.endDate).slice(0, 10) : defaultRange.endDate;
+  const dateField = String(f.dateField || 'po').toLowerCase() === 'gr' ? 'gr' : 'po';
   const outletFilter = f.outlet || 'ALL';
   const supplierFilter = f.supplier || 'ALL';
   const stageFilter = f.stage || 'ALL';
@@ -122,10 +123,12 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
     });
   }
 
-  // Filter berdasarkan tanggal PO saja (digunakan agar ranking Pettycash 16 outlet selalu utuh pada periode aktif)
+  // Filter berdasarkan Tanggal PO atau Tanggal GR (jika mode GR, yang tidak punya tanggal GR tidak ditampilkan)
   const dateOnlyFiltered = allRecords.filter(function (item) {
-    if (startDate && item.po_date < startDate) return false;
-    if (endDate && item.po_date > endDate) return false;
+    const targetDate = dateField === 'gr' ? item.gr_date : item.po_date;
+    if (dateField === 'gr' && !targetDate) return false;
+    if (startDate && targetDate < startDate) return false;
+    if (endDate && targetDate > endDate) return false;
     return true;
   });
 
@@ -476,7 +479,8 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
     appliedScope: scope,
     appliedPeriod: {
       startDate: startDate,
-      endDate: endDate
+      endDate: endDate,
+      dateField: dateField
     },
     overview: {
       totalAllStored: allRecords.length,

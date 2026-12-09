@@ -5,7 +5,21 @@
   let activeAuthToken = '';
   let authCountdownTimer = null;
   let lastDashboardData = null;
+  let loadRequestSeq = 0;
   let rawRecords = [];
+
+  function showLoadingPopup(title, desc) {
+    el('loadingPopupTitle').textContent = title || 'Memuat Data...';
+    el('loadingPopupDesc').textContent =
+      desc || 'Mohon tunggu sebentar, sedang mengambil data terbaru.';
+    el('loadingPopupOverlay').classList.remove('hidden');
+    el('topLoader').classList.remove('hidden');
+  }
+
+  function hideLoadingPopup() {
+    el('loadingPopupOverlay').classList.add('hidden');
+    el('topLoader').classList.add('hidden');
+  }
   let outletProgressData = [];
   let supplierProgressData = [];
   let currentPage = 1;
@@ -270,9 +284,14 @@
         const origText = btn.innerHTML;
         btn.disabled = true;
         btn.textContent = '...';
+        showLoadingPopup(
+          `Menyiapkan Excel (${branch})...`,
+          'Mengambil data lengkap dan menyusun file .xlsx siap print.'
+        );
 
         const filters = {
           scope: activeScope,
+          dateField: el('filterDateField').value,
           startDate: el('startDate').value,
           endDate: el('endDate').value,
           stage: el('filterStage').value,
@@ -297,11 +316,13 @@
             } finally {
               btn.disabled = false;
               btn.innerHTML = origText;
+              hideLoadingPopup();
             }
           })
           .withFailureHandler((err) => {
             btn.disabled = false;
             btn.innerHTML = origText;
+            hideLoadingPopup();
             alert('Gagal mengambil data outlet: ' + (err.message || err));
           })
           .getOutletExportData(filters, branch, activeAuthToken);
@@ -681,7 +702,8 @@
     lastDashboardData = data;
 
     const ov = data.overview;
-    el('activePeriodLabel').textContent = `${data.appliedPeriod.startDate} s/d ${data.appliedPeriod.endDate}`;
+    const dfLabel = data.appliedPeriod.dateField === 'gr' ? 'Tgl GR' : 'Tgl PO';
+    el('activePeriodLabel').textContent = `${dfLabel}: ${data.appliedPeriod.startDate} s/d ${data.appliedPeriod.endDate}`;
 
     // Render Badge Timestamp "Update Data Terakhir" yang mencolok
     const timeInfo = formatFriendlyUpdateTimestamp(ov.lastSyncAt);
@@ -838,8 +860,10 @@
   }
 
   function loadData() {
+    const seq = ++loadRequestSeq;
     const filters = {
       scope: activeScope,
+      dateField: el('filterDateField').value,
       startDate: el('startDate').value,
       endDate: el('endDate').value,
       outlet: el('filterOutlet').value,
@@ -847,16 +871,22 @@
       supplier: el('filterSupplier').value
     };
 
+    const scopeText = activeScope === 'central' ? 'Central' : 'Outlet';
+    const dateText = filters.dateField === 'gr' ? 'Tanggal GR' : 'Tanggal PO';
     const btn = el('btnApply');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span>Memuat...';
-    el('topLoader').classList.remove('hidden');
+    showLoadingPopup(
+      `Memuat Data ${scopeText}...`,
+      `Memfilter berdasarkan ${dateText} (${filters.startDate} s/d ${filters.endDate}).`
+    );
 
     google.script.run
       .withSuccessHandler((data) => {
+        if (seq !== loadRequestSeq) return;
         btn.disabled = false;
         btn.textContent = 'Terapkan Filter';
-        el('topLoader').classList.add('hidden');
+        hideLoadingPopup();
         if (data && data.authRequired) {
           localStorage.removeItem(AUTH_STORAGE_KEY);
           activeAuthToken = '';
@@ -866,9 +896,10 @@
         renderDashboard(data);
       })
       .withFailureHandler((err) => {
+        if (seq !== loadRequestSeq) return;
         btn.disabled = false;
         btn.textContent = 'Terapkan Filter';
-        el('topLoader').classList.add('hidden');
+        hideLoadingPopup();
         alert('Gagal membaca data: ' + (err.message || err));
       })
       .getDashboardData(filters, activeAuthToken);
@@ -905,6 +936,12 @@
     el('endDate').addEventListener('change', clearPresetActive);
 
     el('btnApply').addEventListener('click', loadData);
+    el('filterDateField').addEventListener('change', () => {
+      const isGr = el('filterDateField').value === 'gr';
+      el('startDateLabel').textContent = isGr ? 'Dari Tanggal GR' : 'Dari Tanggal PO';
+      el('endDateLabel').textContent = isGr ? 'Sampai Tanggal GR' : 'Sampai Tanggal PO';
+      loadData();
+    });
     el('filterOutlet').addEventListener('change', loadData);
     el('filterStage').addEventListener('change', loadData);
     el('filterSupplier').addEventListener('change', loadData);
@@ -978,6 +1015,10 @@
       const origHtml = btn.innerHTML;
       btn.disabled = true;
       btn.textContent = 'Menyiapkan Excel...';
+      showLoadingPopup(
+        'Menyiapkan File Excel (.xlsx)...',
+        'Menyusun ringkasan, warna status, dan format siap print.'
+      );
       try {
         const rows = getFilteredAndSortedTableRows();
         await exportFilteredDashboardToExcel({
@@ -985,6 +1026,7 @@
           rows,
           scope: activeScope,
           filters: {
+            dateField: el('filterDateField').value,
             startDate: el('startDate').value,
             endDate: el('endDate').value,
             outlet: el('filterOutlet').value,
@@ -998,6 +1040,7 @@
       } finally {
         btn.disabled = false;
         btn.innerHTML = origHtml;
+        hideLoadingPopup();
       }
     });
 
@@ -1115,10 +1158,10 @@
       activeAuthToken = '';
     }
 
-    el('topLoader').classList.remove('hidden');
+    showLoadingPopup('Memeriksa Sesi...', 'Menghubungkan ke Dashboard Monitoring ESB.');
     google.script.run
       .withSuccessHandler((auth) => {
-        el('topLoader').classList.add('hidden');
+        hideLoadingPopup();
         if (auth && auth.authorized) {
           unlockDashboardUi(auth);
           loadData();
@@ -1129,7 +1172,7 @@
         }
       })
       .withFailureHandler(() => {
-        el('topLoader').classList.add('hidden');
+        hideLoadingPopup();
         showAuthGate('Gagal memeriksa sesi keamanan.');
       })
       .authCheckSession(activeAuthToken);

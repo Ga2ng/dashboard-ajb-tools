@@ -12,6 +12,17 @@
 <body>
   <div id="topLoader" class="top-loader hidden"></div>
 
+  <!-- Blocking Loading Popup Overlay -->
+  <div id="loadingPopupOverlay" class="loading-popup-overlay hidden" role="status" aria-live="polite">
+    <div class="loading-popup-card">
+      <div class="loading-popup-spinner"></div>
+      <div class="loading-popup-title" id="loadingPopupTitle">Memuat Data...</div>
+      <div class="loading-popup-desc" id="loadingPopupDesc">
+        Mohon tunggu sebentar, sedang mengambil data terbaru.
+      </div>
+    </div>
+  </div>
+
   <?!= includeHtml('public/login', 'login'); ?>
 
   <div class="shell" id="dashboardShell">
@@ -74,12 +85,20 @@
 
       <div class="toolbar-controls">
         <div class="field">
-          <label for="startDate">Dari Tanggal PO</label>
+          <label for="filterDateField">Filter Tanggal</label>
+          <select id="filterDateField">
+            <option value="po">Tanggal PO</option>
+            <option value="gr">Tanggal GR (Goods Receipt)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="startDate" id="startDateLabel">Dari Tanggal PO</label>
           <input type="date" id="startDate" />
         </div>
 
         <div class="field">
-          <label for="endDate">Sampai Tanggal PO</label>
+          <label for="endDate" id="endDateLabel">Sampai Tanggal PO</label>
           <input type="date" id="endDate" />
         </div>
 

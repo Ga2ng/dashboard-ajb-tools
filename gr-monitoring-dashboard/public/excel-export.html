@@ -317,8 +317,9 @@
       bannerColor
     );
 
+    const dateBasisLabel = filters.dateField === 'gr' ? 'Periode Tanggal GR' : 'Periode Tanggal PO';
     const metaPairs = [
-      ['Periode PO', `${filters.startDate} s/d ${filters.endDate}`, 'Update Data Terakhir', ov.lastSyncAt || '-'],
+      [dateBasisLabel, `${filters.startDate} s/d ${filters.endDate}`, 'Update Data Terakhir', ov.lastSyncAt || '-'],
       ['Filter Outlet / Branch', filters.outlet === 'ALL' ? 'Semua' : filters.outlet, 'Waktu Export', exNowWibLabel()],
       ['Filter Status', filters.stage || 'ALL', 'Filter Supplier', filters.supplier === 'ALL' ? 'Semua' : filters.supplier],
       ['Kata Kunci Pencarian', searchQuery || '(Tidak ada)', 'Jumlah PO Ditampilkan', `${rows.length} Dokumen PO`]
@@ -550,9 +551,10 @@
     );
 
     // Metadata & KPI Strip (Rows 2..8) siap cetak 1 halaman utuh bersama tabel
+    const outDateLabel = filters.dateField === 'gr' ? 'Periode Tanggal GR' : 'Periode Tanggal PO';
     const infoRows = [
       ['Outlet / Branch', branchName, 'Total PO', ov.totalPo || 0, 'Total Nominal PO', Math.round(ov.poNominal || 0), 'Pettycash Shopee (PO)', pc.totalPo || 0],
-      ['Periode PO', `${filters.startDate} s/d ${filters.endDate}`, 'GR Completed / Pending', `${ov.sudahGr || 0} / ${ov.belumGr || 0} (${ov.grPct || 0}%)`, 'PI Completed / Pending', `${ov.sudahPi || 0} / ${ov.belumPi || 0} (${ov.piPct || 0}%)`, 'Pettycash Nominal', Math.round(pc.nominal || 0)],
+      [outDateLabel, `${filters.startDate} s/d ${filters.endDate}`, 'GR Completed / Pending', `${ov.sudahGr || 0} / ${ov.belumGr || 0} (${ov.grPct || 0}%)`, 'PI Completed / Pending', `${ov.sudahPi || 0} / ${ov.belumPi || 0} (${ov.piPct || 0}%)`, 'Pettycash Nominal', Math.round(pc.nominal || 0)],
       ['Filter Status / Supplier', `${filters.stage || 'ALL'} / ${filters.supplier || 'ALL'}`, 'PP Completed / Pending', `${ov.sudahPp || 0} / ${ov.belumPp || 0} (${ov.ppPct || 0}%)`, 'Release Done / Pending', `${ov.sudahRp || 0} / ${ov.belumRp || 0} (${ov.rpPct || 0}%)`, 'Waktu Cetak', exNowWibLabel()]
     ];
 
