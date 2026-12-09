@@ -20,7 +20,19 @@ function roundPct1(part, whole) {
   return whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
 }
 
-function getDashboardData(filters) {
+function getDashboardData(filters, authToken, bypassAuthInternal) {
+  if (!bypassAuthInternal) {
+    const auth = authVerifyAccess(authToken);
+    if (!auth.authorized) {
+      return JSON.parse(
+        JSON.stringify({
+          authRequired: true,
+          authReason: auth.reason || 'Autentikasi diperlukan.'
+        })
+      );
+    }
+  }
+
   const f = filters || {};
   const scope = normalizeScope(f.scope || f.profile);
   const cfg = getScopeConfig(scope);

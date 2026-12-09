@@ -7,11 +7,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <?!= includeHtml('public/style', 'style'); ?>
+  <?!= includeHtml('public/login-style', 'login-style'); ?>
 </head>
 <body>
   <div id="topLoader" class="top-loader hidden"></div>
 
-  <div class="shell">
+  <?!= includeHtml('public/login', 'login'); ?>
+
+  <div class="shell" id="dashboardShell">
     <!-- Top Executive Header -->
     <header class="topbar">
       <div class="brand">
@@ -35,6 +38,8 @@
           <div class="update-time-row">
             <span id="lastUpdateFormatted" class="update-timestamp-badge">Memuat waktu...</span>
             <span id="lastUpdateRelative" class="update-ago-pill">-</span>
+            <span id="authSessionPill" class="auth-session-pill hidden"></span>
+            <button type="button" id="btnAuthLogout" class="btn-logout-mini hidden">Keluar</button>
           </div>
         </div>
       </div>

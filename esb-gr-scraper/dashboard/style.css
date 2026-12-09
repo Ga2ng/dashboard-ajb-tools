@@ -373,16 +373,33 @@ label {
   font-size: 0.83rem;
   color: var(--muted);
   font-weight: 600;
+  min-width: 0;
 }
 
 input[type='date'],
+input[type='text'],
+input[type='email'],
+input[type='password'],
 select {
+  width: 100%;
+  min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 0.88rem;
+  font-family: inherit;
+  font-size: 0.86rem;
   background: #fff;
   color: var(--text);
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+input[type='date']:focus,
+input[type='text']:focus,
+input[type='email']:focus,
+input[type='password']:focus,
+select:focus {
+  border-color: var(--primary);
 }
 
 .progress-wrap {
@@ -618,4 +635,123 @@ select {
 .log-item.error {
   border-left-color: #dc2626;
   background: #fef2f2;
+}
+
+/* Auth & Token Generator Panel */
+.auth-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.auth-hub-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  background: #fcfcfd;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+
+.auth-hub-panel h3 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.auth-hub-panel .btn-row {
+  margin-top: 2px;
+}
+
+label.auth-toggle-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+label.auth-toggle-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .auth-hub-grid {
+    grid-template-columns: 1fr;
+  }
+  .auth-hub-panel .form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.generated-token-box {
+  border: 1.5px solid #5eead4;
+  background: #f0fdfa;
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gt-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #0f766e;
+}
+
+.gt-code {
+  display: block;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #0f172a;
+  background: #ffffff;
+  border: 1px solid #99f6e4;
+  padding: 7px 10px;
+  border-radius: 7px;
+  text-align: center;
+}
+
+.gt-meta {
+  font-size: 0.75rem;
+  color: #115e59;
+}
+
+.tokens-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.token-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  font-size: 0.8rem;
+}
+
+.token-row-meta {
+  font-size: 0.74rem;
+  color: var(--muted);
 }

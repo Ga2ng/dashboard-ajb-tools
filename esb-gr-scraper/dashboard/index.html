@@ -206,6 +206,99 @@
           </div>
         </div>
       </section>
+
+      <!-- 4. General Dashboard Online Auth & Token Hashing Manager -->
+      <section class="card card-full">
+        <div class="card-header">
+          <div>
+            <h2>4. Keamanan Dashboard Online (Auth &amp; Token Generator — General Outlet &amp; Central)</h2>
+            <p class="subtitle" style="margin-top: 2px;">
+              Password &amp; token disimpan sebagai <strong>SHA-256 Hash</strong> di Apps Script. Email Owner otomatis masuk tanpa auth selamanya.
+            </p>
+          </div>
+          <div class="btn-row" style="align-items: center;">
+            <span id="authStatusBadge" class="badge badge-neutral">Memuat...</span>
+            <button id="btnRefreshAuth" class="btn btn-outline btn-sm" type="button">Refresh Auth</button>
+          </div>
+        </div>
+
+        <div class="auth-hub-grid">
+          <!-- Kiri: Owner Email & Akun Login Utama -->
+          <div class="auth-hub-panel">
+            <h3>A. Email Owner (Bebas Auth) &amp; Akun Login</h3>
+            <div class="form-row">
+              <label class="full-col">
+                Email Owner (Login Google Tanpa Auth Selamanya)
+                <input type="email" id="authOwnerEmail" placeholder="email.anda@gmail.com" />
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                Username
+                <input type="text" id="authPermUser" placeholder="misal: manager" />
+              </label>
+              <label>
+                Password Baru (Hash SHA-256)
+                <input type="password" id="authPermPass" placeholder="Kosongkan jika tidak ubah" />
+              </label>
+            </div>
+            <label class="auth-toggle-row">
+              <input type="checkbox" id="chkAuthEnabled" />
+              <span>Aktifkan Gerbang Login pada Dashboard Online</span>
+            </label>
+            <div class="btn-row">
+              <button id="btnSaveAuthConfig" class="btn btn-primary" type="button">
+                Simpan Konfigurasi &amp; Hash Password
+              </button>
+            </div>
+          </div>
+
+          <!-- Kanan: Generate Token 1 Sesi (10 - 15 Menit) -->
+          <div class="auth-hub-panel">
+            <h3>B. Generate Token 1 Sesi (10 &ndash; 15 Menit)</h3>
+            <div class="form-row">
+              <label>
+                Label Sesi (Opsional)
+                <input type="text" id="authTokenLabel" placeholder="misal: Meeting Direksi" />
+              </label>
+              <label>
+                Durasi Sesi
+                <select id="authTokenTtl">
+                  <option value="10">10 Menit</option>
+                  <option value="15" selected>15 Menit</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="btn-row">
+              <button id="btnGenerateToken" class="btn btn-secondary" type="button">
+                Generate Token Sesi (SHA-256)
+              </button>
+              <button id="btnRevokeAllTokens" class="btn btn-outline" type="button">
+                Cabut Semua Token
+              </button>
+            </div>
+
+            <div id="generatedTokenBox" class="generated-token-box hidden">
+              <div class="gt-top">
+                <span>Token Baru (Simpan/Salin Sekarang — Hanya Muncul 1x):</span>
+                <button id="btnCopyGeneratedToken" class="btn btn-primary btn-sm" type="button">
+                  Copy Token
+                </button>
+              </div>
+              <code id="generatedTokenValue" class="gt-code">-</code>
+              <span id="generatedTokenMeta" class="gt-meta">-</span>
+            </div>
+
+            <div>
+              <span class="shortcut-label">Token Sesi Aktif Saat Ini:</span>
+              <div id="activeTokensList" class="tokens-list">
+                <div class="empty-runs">Belum ada token sesi aktif.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- ==================== PANEL MODE 2: STOCK OPNAME ==================== -->

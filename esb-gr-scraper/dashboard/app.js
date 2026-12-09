@@ -535,6 +535,140 @@ function bindActions() {
       await refreshState();
     })
   );
+
+  // ==================== AUTH & TOKEN GENERATOR (GENERAL) ====================
+  el('btnRefreshAuth').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Memuat...', async () => {
+      await loadAuthStatus();
+    })
+  );
+
+  el('btnSaveAuthConfig').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Menyimpan...', async () => {
+      try {
+        const res = await callApi('/api/auth/config', 'POST', {
+          authEnabled: el('chkAuthEnabled').checked,
+          ownerEmail: el('authOwnerEmail').value.trim(),
+          username: el('authPermUser').value.trim(),
+          password: el('authPermPass').value
+        });
+        el('authPermPass').value = '';
+        renderAuthStatus(res);
+        await refreshState();
+        alert('Konfigurasi keamanan berhasil disimpan (Password di-hash SHA-256).');
+      } catch (err) {
+        alert(`Gagal menyimpan konfigurasi auth: ${err.message}`);
+      }
+    })
+  );
+
+  el('btnGenerateToken').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Generating...', async () => {
+      try {
+        const res = await callApi('/api/auth/generate-token', 'POST', {
+          label: el('authTokenLabel').value.trim() || 'Sesi Tamu',
+          ttlMinutes: Number(el('authTokenTtl').value || 15)
+        });
+        el('generatedTokenValue').textContent = res.generatedToken;
+        el('generatedTokenMeta').textContent = `Label: ${res.label} • Berlaku ${res.ttlMinutes} menit (hingga ${new Date(res.expiresAt).toLocaleTimeString('id-ID')} WIB)`;
+        el('generatedTokenBox').classList.remove('hidden');
+        if (res.status) renderAuthStatus(res.status);
+        await refreshState();
+      } catch (err) {
+        alert(`Gagal generate token: ${err.message}`);
+      }
+    })
+  );
+
+  el('btnCopyGeneratedToken').addEventListener('click', async () => {
+    const val = el('generatedTokenValue').textContent.trim();
+    if (!val || val === '-') return;
+    try {
+      await navigator.clipboard.writeText(val);
+      const btn = el('btnCopyGeneratedToken');
+      const prev = btn.textContent;
+      btn.textContent = 'Tersalin!';
+      setTimeout(() => (btn.textContent = prev), 1500);
+    } catch (_) {
+      prompt('Salin token ini:', val);
+    }
+  });
+
+  el('btnRevokeAllTokens').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Mencabut...', async () => {
+      try {
+        const res = await callApi('/api/auth/revoke-token', 'POST', { tokenId: 'ALL' });
+        el('generatedTokenBox').classList.add('hidden');
+        renderAuthStatus(res);
+        await refreshState();
+      } catch (err) {
+        alert(`Gagal mencabut token: ${err.message}`);
+      }
+    })
+  );
+}
+
+function renderAuthStatus(st) {
+  if (!st || !st.ok) return;
+  const badge = el('authStatusBadge');
+  badge.textContent = st.authEnabled ? 'Auth Aktif' : 'Auth Nonaktif';
+  badge.className = st.authEnabled ? 'badge badge-ok' : 'badge badge-warn';
+
+  el('chkAuthEnabled').checked = Boolean(st.authEnabled);
+  if (st.ownerEmail && !el('authOwnerEmail').value) {
+    el('authOwnerEmail').value = st.ownerEmail;
+  }
+  if (st.permanentUser && !el('authPermUser').value) {
+    el('authPermUser').value = st.permanentUser;
+  }
+
+  const list = el('activeTokensList');
+  const tokens = st.activeTokens || [];
+  if (tokens.length === 0) {
+    list.innerHTML = '<div class="empty-runs">Belum ada token sesi aktif.</div>';
+    return;
+  }
+
+  list.innerHTML = tokens
+    .map((t) => {
+      const remMin = Math.ceil((t.remainingSec || 0) / 60);
+      return `
+        <div class="token-row">
+          <div>
+            <strong>${t.label}</strong> <code>(${t.id})</code>
+            <div class="token-row-meta">Sisa ~${remMin} menit &bull; Durasi ${t.ttlMinutes}m &bull; Dibuat ${t.createdAt}</div>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm btn-revoke-one" data-token-id="${t.id}">
+            Cabut
+          </button>
+        </div>
+      `;
+    })
+    .join('');
+
+  list.querySelectorAll('.btn-revoke-one').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const res = await callApi('/api/auth/revoke-token', 'POST', {
+          tokenId: btn.getAttribute('data-token-id')
+        });
+        renderAuthStatus(res);
+        await refreshState();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+}
+
+async function loadAuthStatus() {
+  try {
+    const res = await callApi('/api/auth/status');
+    renderAuthStatus(res);
+  } catch (err) {
+    el('authStatusBadge').textContent = 'Error Auth';
+    el('authStatusBadge').className = 'badge badge-err';
+  }
 }
 
 switchProfile(currentProfile);
@@ -542,4 +676,5 @@ initSoMonthYearSelectors();
 initDefaultManualDates();
 bindActions();
 refreshState();
+loadAuthStatus();
 setInterval(refreshState, 2000);

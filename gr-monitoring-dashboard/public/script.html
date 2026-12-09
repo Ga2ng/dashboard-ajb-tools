@@ -1,6 +1,9 @@
 <script>
   const PAGE_SIZE = 50;
+  const AUTH_STORAGE_KEY = 'esb_dashboard_auth_token_v1';
   let activeScope = 'outlet';
+  let activeAuthToken = '';
+  let authCountdownTimer = null;
   let rawRecords = [];
   let outletProgressData = [];
   let supplierProgressData = [];
@@ -721,6 +724,65 @@
     }
   }
 
+  function showAuthGate(reasonMsg) {
+    if (authCountdownTimer) {
+      clearInterval(authCountdownTimer);
+      authCountdownTimer = null;
+    }
+    el('authGateOverlay').classList.remove('hidden');
+    el('dashboardShell').classList.add('hidden');
+    if (reasonMsg) {
+      el('authErrorMsg').textContent = reasonMsg;
+      el('authErrorMsg').classList.remove('hidden');
+    } else {
+      el('authErrorMsg').classList.add('hidden');
+    }
+  }
+
+  function unlockDashboardUi(authInfo) {
+    el('authGateOverlay').classList.add('hidden');
+    el('dashboardShell').classList.remove('hidden');
+    el('authErrorMsg').classList.add('hidden');
+
+    const pill = el('authSessionPill');
+    const logoutBtn = el('btnAuthLogout');
+
+    if (!authInfo || authInfo.mode === 'disabled') {
+      pill.classList.add('hidden');
+      logoutBtn.classList.add('hidden');
+      return;
+    }
+
+    pill.classList.remove('hidden', 'owner', 'temp');
+    if (authInfo.mode === 'owner_email') {
+      pill.classList.add('owner');
+      pill.textContent = authInfo.userLabel || 'Owner (Bebas Auth)';
+      logoutBtn.classList.add('hidden');
+      return;
+    }
+
+    logoutBtn.classList.remove('hidden');
+    if (authInfo.mode === 'temp_token' && authInfo.expiresAt) {
+      pill.classList.add('temp');
+      const updateTimer = () => {
+        const remSec = Math.max(0, Math.floor((Number(authInfo.expiresAt) - Date.now()) / 1000));
+        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const ss = String(remSec % 60).padStart(2, '0');
+        pill.textContent = `${authInfo.userLabel || 'Token'} • ${mm}:${ss}`;
+        if (remSec <= 0) {
+          localStorage.removeItem(AUTH_STORAGE_KEY);
+          activeAuthToken = '';
+          showAuthGate('Sesi token 10-15 menit telah berakhir. Silakan minta token baru.');
+        }
+      };
+      updateTimer();
+      if (authCountdownTimer) clearInterval(authCountdownTimer);
+      authCountdownTimer = setInterval(updateTimer, 1000);
+    } else {
+      pill.textContent = authInfo.userLabel || 'Admin';
+    }
+  }
+
   function loadData() {
     const filters = {
       scope: activeScope,
@@ -741,6 +803,12 @@
         btn.disabled = false;
         btn.textContent = 'Terapkan Filter';
         el('topLoader').classList.add('hidden');
+        if (data && data.authRequired) {
+          localStorage.removeItem(AUTH_STORAGE_KEY);
+          activeAuthToken = '';
+          showAuthGate(data.authReason || 'Sesi telah berakhir. Silakan login kembali.');
+          return;
+        }
         renderDashboard(data);
       })
       .withFailureHandler((err) => {
@@ -749,7 +817,7 @@
         el('topLoader').classList.add('hidden');
         alert('Gagal membaca data: ' + (err.message || err));
       })
-      .getDashboardData(filters);
+      .getDashboardData(filters, activeAuthToken);
   }
 
   function bindEvents() {
@@ -859,7 +927,127 @@
     });
   }
 
-  applyDatePreset('thisMonth');
-  bindEvents();
-  loadData();
+  function bindAuthEvents() {
+    el('authTabPass').addEventListener('click', () => {
+      el('authTabPass').classList.add('active');
+      el('authTabToken').classList.remove('active');
+      el('authFormPass').classList.remove('hidden');
+      el('authFormToken').classList.add('hidden');
+      el('authErrorMsg').classList.add('hidden');
+    });
+
+    el('authTabToken').addEventListener('click', () => {
+      el('authTabToken').classList.add('active');
+      el('authTabPass').classList.remove('active');
+      el('authFormToken').classList.remove('hidden');
+      el('authFormPass').classList.add('hidden');
+      el('authErrorMsg').classList.add('hidden');
+    });
+
+    el('authFormPass').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const btn = el('btnAuthLoginPass');
+      btn.disabled = true;
+      btn.textContent = 'Memverifikasi...';
+      el('authErrorMsg').classList.add('hidden');
+
+      google.script.run
+        .withSuccessHandler((res) => {
+          btn.disabled = false;
+          btn.textContent = 'Sign In';
+          if (!res || !res.ok) {
+            el('authErrorMsg').textContent = (res && res.error) || 'Login gagal.';
+            el('authErrorMsg').classList.remove('hidden');
+            return;
+          }
+          activeAuthToken = res.sessionToken;
+          localStorage.setItem(AUTH_STORAGE_KEY, activeAuthToken);
+          unlockDashboardUi(res);
+          loadData();
+        })
+        .withFailureHandler((err) => {
+          btn.disabled = false;
+          btn.textContent = 'Sign In';
+          el('authErrorMsg').textContent = err.message || String(err);
+          el('authErrorMsg').classList.remove('hidden');
+        })
+        .authLoginWithPassword(el('authUsername').value, el('authPassword').value);
+    });
+
+    el('authFormToken').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const btn = el('btnAuthLoginToken');
+      btn.disabled = true;
+      btn.textContent = 'Verifying...';
+      el('authErrorMsg').classList.add('hidden');
+
+      google.script.run
+        .withSuccessHandler((res) => {
+          btn.disabled = false;
+          btn.textContent = 'Continue with Token';
+          if (!res || !res.ok) {
+            el('authErrorMsg').textContent = (res && res.error) || 'Token tidak valid.';
+            el('authErrorMsg').classList.remove('hidden');
+            return;
+          }
+          activeAuthToken = res.sessionToken;
+          localStorage.setItem(AUTH_STORAGE_KEY, activeAuthToken);
+          unlockDashboardUi(res);
+          loadData();
+        })
+        .withFailureHandler((err) => {
+          btn.disabled = false;
+          btn.textContent = 'Continue with Token';
+          el('authErrorMsg').textContent = err.message || String(err);
+          el('authErrorMsg').classList.remove('hidden');
+        })
+        .authLoginWithTempToken(el('authTempToken').value);
+    });
+
+    el('btnAuthLogout').addEventListener('click', () => {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      activeAuthToken = '';
+      showAuthGate('');
+    });
+  }
+
+  function initWithAuthCheck() {
+    applyDatePreset('thisMonth');
+    bindEvents();
+    bindAuthEvents();
+
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlTok = (urlParams.get('access_token') || '').trim();
+      if (urlTok) {
+        activeAuthToken = urlTok;
+        localStorage.setItem(AUTH_STORAGE_KEY, urlTok);
+      } else {
+        activeAuthToken = localStorage.getItem(AUTH_STORAGE_KEY) || '';
+      }
+    } catch (_) {
+      activeAuthToken = '';
+    }
+
+    el('topLoader').classList.remove('hidden');
+    google.script.run
+      .withSuccessHandler((auth) => {
+        el('topLoader').classList.add('hidden');
+        if (auth && auth.authorized) {
+          unlockDashboardUi(auth);
+          loadData();
+        } else {
+          localStorage.removeItem(AUTH_STORAGE_KEY);
+          activeAuthToken = '';
+          showAuthGate('');
+        }
+      })
+      .withFailureHandler(() => {
+        el('topLoader').classList.add('hidden');
+        showAuthGate('Gagal memeriksa sesi keamanan.');
+      })
+      .authCheckSession(activeAuthToken);
+  }
+
+  initWithAuthCheck();
 </script>

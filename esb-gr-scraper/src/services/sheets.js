@@ -142,9 +142,29 @@ async function sendBatch({
   );
 }
 
+async function authGetStatus() {
+  return postToAppsScript({ action: 'auth_status' }, 'outlet');
+}
+
+async function authSaveConfig(config) {
+  return postToAppsScript({ action: 'auth_save_config', config: config || {} }, 'outlet');
+}
+
+async function authGenerateToken(options) {
+  return postToAppsScript({ action: 'auth_generate_token', options: options || {} }, 'outlet');
+}
+
+async function authRevokeToken(tokenId) {
+  return postToAppsScript({ action: 'auth_revoke_token', token_id: tokenId || '' }, 'outlet');
+}
+
 module.exports = {
   getEndpointConfig,
   pingEndpoint,
-  sendBatch
+  sendBatch,
+  authGetStatus,
+  authSaveConfig,
+  authGenerateToken,
+  authRevokeToken
 };
 

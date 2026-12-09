@@ -1,0 +1,81 @@
+<!-- Dedicated Clean Split-Panel Login View (Left: Image Slot, Right: Login Form) -->
+<div id="authGateOverlay" class="login-screen hidden">
+  <div class="login-panel">
+    <!-- Left Column: Image / Photo Area (Empty placeholder ready for your photo) -->
+    <div class="login-media" id="loginMediaSlot">
+      <div class="login-media-placeholder">
+        <div class="media-frame-icon">IMG</div>
+        <div class="media-caption">Area Foto / Visual</div>
+      </div>
+    </div>
+
+    <!-- Right Column: Clean Login Form -->
+    <div class="login-form-pane">
+      <div class="login-brand">
+        <span class="login-brand-mark">ESB</span>
+        <span class="login-brand-name">Purchase Flow Monitoring</span>
+      </div>
+
+      <div class="login-heading">
+        <h2>Sign In</h2>
+        <p>Masuk menggunakan akun atau token sesi sementara (10&ndash;15 menit).</p>
+      </div>
+
+      <div class="login-tabs" role="tablist">
+        <button type="button" id="authTabPass" class="login-tab active" role="tab">
+          Account
+        </button>
+        <button type="button" id="authTabToken" class="login-tab" role="tab">
+          Session Token
+        </button>
+      </div>
+
+      <form id="authFormPass" class="login-form">
+        <div class="login-field">
+          <label for="authUsername">Username</label>
+          <input
+            type="text"
+            id="authUsername"
+            autocomplete="username"
+            placeholder="Enter username"
+            required
+          />
+        </div>
+
+        <div class="login-field">
+          <label for="authPassword">Password</label>
+          <input
+            type="password"
+            id="authPassword"
+            autocomplete="current-password"
+            placeholder="Enter password"
+            required
+          />
+        </div>
+
+        <button type="submit" id="btnAuthLoginPass" class="login-submit">
+          Sign In
+        </button>
+      </form>
+
+      <form id="authFormToken" class="login-form hidden">
+        <div class="login-field">
+          <label for="authTempToken">Session Token (10&ndash;15 Minutes)</label>
+          <input
+            type="text"
+            id="authTempToken"
+            placeholder="ESB-XXXX-XXXX-XXXX"
+            required
+          />
+        </div>
+
+        <button type="submit" id="btnAuthLoginToken" class="login-submit">
+          Continue with Token
+        </button>
+      </form>
+
+      <div id="authErrorMsg" class="login-error hidden"></div>
+    </div>
+  </div>
+</div>
+

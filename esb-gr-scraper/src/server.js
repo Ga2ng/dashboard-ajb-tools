@@ -19,7 +19,14 @@ const {
   scanBranchesOnStockOpnamePage,
   runStockOpnameBatchScraper
 } = require('./scraper/so-scraper');
-const { getEndpointConfig, pingEndpoint } = require('./services/sheets');
+const {
+  getEndpointConfig,
+  pingEndpoint,
+  authGetStatus,
+  authSaveConfig,
+  authGenerateToken,
+  authRevokeToken
+} = require('./services/sheets');
 const {
   KNOWN_16_OUTLETS,
   parsePurchaseFlowExcel,
@@ -487,6 +494,49 @@ async function handleApi(req, res) {
       })();
 
       return sendJson(res, 202, { ok: true, message: 'Automation Purchase Flow dimulai' });
+    }
+
+    // ==================== DASHBOARD ONLINE AUTH & TOKEN ROUTES (GENERAL) ====================
+    if (req.method === 'GET' && urlPath === '/api/auth/status') {
+      const status = await authGetStatus();
+      return sendJson(res, 200, status);
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/auth/config') {
+      const body = await readJsonBody(req);
+      const status = await authSaveConfig({
+        authEnabled: typeof body.authEnabled === 'boolean' ? body.authEnabled : undefined,
+        ownerEmail: body.ownerEmail,
+        username: body.username,
+        password: body.password
+      });
+      addLog(
+        activeProfile,
+        'success',
+        `[AUTH] Konfigurasi keamanan diperbarui (Aktif=${status.authEnabled}, Owner=${status.ownerEmail || '-'}, User=${status.permanentUser || '-'}).`
+      );
+      return sendJson(res, 200, status);
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/auth/generate-token') {
+      const body = await readJsonBody(req);
+      const resTok = await authGenerateToken({
+        ttlMinutes: Number(body.ttlMinutes || 15),
+        label: body.label || 'Sesi Tamu'
+      });
+      addLog(
+        activeProfile,
+        'success',
+        `[AUTH] Token sesi baru dibuat (${resTok.id}, durasi ${resTok.ttlMinutes} menit, label: ${resTok.label}).`
+      );
+      return sendJson(res, 200, resTok);
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/auth/revoke-token') {
+      const body = await readJsonBody(req);
+      const status = await authRevokeToken(body.tokenId || '');
+      addLog(activeProfile, 'warn', `[AUTH] Token sesi dicabut (${body.tokenId || '-'}).`);
+      return sendJson(res, 200, status);
     }
 
     // ==================== MODE 2: STOCK OPNAME ROUTES ====================

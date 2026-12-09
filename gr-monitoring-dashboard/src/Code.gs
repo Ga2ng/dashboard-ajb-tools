@@ -42,8 +42,24 @@ function doPost(e) {
     if (action === 'dashboard_preview') {
       return jsonResponse({
         ok: true,
-        data: getDashboardData(payload.filters || {})
+        data: getDashboardData(payload.filters || {}, null, true)
       });
+    }
+
+    if (action === 'auth_status') {
+      return jsonResponse(authAdminGetStatus());
+    }
+
+    if (action === 'auth_save_config') {
+      return jsonResponse(authAdminSaveConfig(payload.config || {}));
+    }
+
+    if (action === 'auth_generate_token') {
+      return jsonResponse(authAdminGenerateTempToken(payload.options || {}));
+    }
+
+    if (action === 'auth_revoke_token') {
+      return jsonResponse(authAdminRevokeToken(payload.token_id || ''));
     }
 
     if (action === 'addon_compare') {
