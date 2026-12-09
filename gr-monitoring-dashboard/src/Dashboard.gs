@@ -541,3 +541,13 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
 
   return JSON.parse(JSON.stringify(responsePayload));
 }
+
+/**
+ * Mengambil data lengkap 1 Outlet/Branch tertentu sesuai periode & filter aktif untuk 1-klik Download Excel.
+ */
+function getOutletExportData(filters, targetBranch, authToken) {
+  const f = Object.assign({}, filters || {}, {
+    outlet: String(targetBranch || 'ALL')
+  });
+  return getDashboardData(f, authToken, false);
+}

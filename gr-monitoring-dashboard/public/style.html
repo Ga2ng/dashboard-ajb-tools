@@ -1549,4 +1549,69 @@
   .btn-logout-mini:hover {
     background: #fee2e2;
   }
+
+  /* Excel Download Buttons (Filtered & Per-Outlet Card) */
+  .btn-excel {
+    height: 38px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: #059669;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.81rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease, opacity 0.15s ease;
+  }
+
+  .btn-excel:hover:not(:disabled) {
+    background: #047857;
+  }
+
+  .btn-excel:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .outlet-top-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .btn-outlet-excel {
+    height: 24px;
+    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    border: 1px solid #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 0.69rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+  }
+
+  .btn-outlet-excel:hover:not(:disabled) {
+    background: #059669;
+    border-color: #059669;
+    color: #ffffff;
+  }
+
+  .btn-outlet-excel:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
 </style>

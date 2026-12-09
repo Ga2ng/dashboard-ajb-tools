@@ -4,6 +4,7 @@
   let activeScope = 'outlet';
   let activeAuthToken = '';
   let authCountdownTimer = null;
+  let lastDashboardData = null;
   let rawRecords = [];
   let outletProgressData = [];
   let supplierProgressData = [];
@@ -192,7 +193,12 @@
                 <div class="outlet-name">${o.branch_name}</div>
                 <div class="outlet-nominal">${formatRupiah(o.po_nominal)}</div>
               </div>
-              <span class="outlet-po-badge">${o.total_po} PO</span>
+              <div class="outlet-top-right">
+                <span class="outlet-po-badge">${o.total_po} PO</span>
+                <button type="button" class="btn-outlet-excel" data-export-branch="${o.branch_name}" title="Download Excel siap print khusus ${o.branch_name}">
+                  &#8681; Excel
+                </button>
+              </div>
             </div>
 
             <div class="stage-bars">
@@ -254,6 +260,53 @@
         `;
       })
       .join('');
+
+    grid.querySelectorAll('.btn-outlet-excel').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const branch = btn.getAttribute('data-export-branch');
+        if (!branch || btn.disabled) return;
+
+        const origText = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = '...';
+
+        const filters = {
+          scope: activeScope,
+          startDate: el('startDate').value,
+          endDate: el('endDate').value,
+          stage: el('filterStage').value,
+          supplier: el('filterSupplier').value
+        };
+
+        google.script.run
+          .withSuccessHandler(async (res) => {
+            try {
+              if (res && res.authRequired) {
+                showAuthGate(res.authReason || 'Sesi berakhir.');
+                return;
+              }
+              await exportSingleOutletToExcel({
+                data: res,
+                branchName: branch,
+                scope: activeScope,
+                filters
+              });
+            } catch (err) {
+              alert('Gagal membuat file Excel: ' + (err.message || err));
+            } finally {
+              btn.disabled = false;
+              btn.innerHTML = origText;
+            }
+          })
+          .withFailureHandler((err) => {
+            btn.disabled = false;
+            btn.innerHTML = origText;
+            alert('Gagal mengambil data outlet: ' + (err.message || err));
+          })
+          .getOutletExportData(filters, branch, activeAuthToken);
+      });
+    });
 
     grid.querySelectorAll('.op-chip').forEach((chip) => {
       chip.addEventListener('click', (e) => {
@@ -625,6 +678,7 @@
 
   function renderDashboard(data) {
     if (!data || !data.overview) return;
+    lastDashboardData = data;
 
     const ov = data.overview;
     el('activePeriodLabel').textContent = `${data.appliedPeriod.startDate} s/d ${data.appliedPeriod.endDate}`;
@@ -913,6 +967,38 @@
     el('searchInput').addEventListener('input', () => {
       currentPage = 1;
       renderPoTable();
+    });
+
+    el('btnExportFilteredExcel').addEventListener('click', async () => {
+      const btn = el('btnExportFilteredExcel');
+      if (!lastDashboardData) {
+        alert('Data belum selesai dimuat.');
+        return;
+      }
+      const origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = 'Menyiapkan Excel...';
+      try {
+        const rows = getFilteredAndSortedTableRows();
+        await exportFilteredDashboardToExcel({
+          data: lastDashboardData,
+          rows,
+          scope: activeScope,
+          filters: {
+            startDate: el('startDate').value,
+            endDate: el('endDate').value,
+            outlet: el('filterOutlet').value,
+            stage: el('filterStage').value,
+            supplier: el('filterSupplier').value
+          },
+          searchQuery: el('searchInput').value.trim()
+        });
+      } catch (err) {
+        alert('Gagal export Excel: ' + (err.message || err));
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
     });
 
     el('btnPrevPage').addEventListener('click', () => {

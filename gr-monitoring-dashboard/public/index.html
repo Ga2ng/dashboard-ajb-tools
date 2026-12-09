@@ -418,6 +418,9 @@
             <option value="amount_asc">Urutkan: Nominal PO (Terkecil)</option>
             <option value="outlet_asc">Urutkan: Outlet (A &rarr; Z)</option>
           </select>
+          <button type="button" id="btnExportFilteredExcel" class="btn-excel" title="Download Excel berwarna & siap print sesuai filter aktif">
+            &#8681; Download Excel (.xlsx)
+          </button>
         </div>
       </div>
 
@@ -503,6 +506,7 @@
     </details>
   </div>
 
+  <?!= includeHtml('public/excel-export', 'excel-export'); ?>
   <?!= includeHtml('public/script', 'script'); ?>
 </body>
 </html>
