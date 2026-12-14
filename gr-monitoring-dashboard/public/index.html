@@ -122,10 +122,13 @@
             <option value="BELUM_PP">Pending PP</option>
             <option value="SUDAH_RP">Payment Released</option>
             <option value="BELUM_RP">Pending Release</option>
-            <option value="PETTYCASH">Pettycash Only (SHOPEE ONLINE)</option>
-            <option value="PETTYCASH_BELUM_PI">Pettycash &mdash; Pending PI</option>
-            <option value="PETTYCASH_BELUM_RP">Pettycash &mdash; Pending Release</option>
-            <option value="PETTYCASH_SUDAH_RP">Pettycash &mdash; Payment Released</option>
+            <option value="PETTYCASH">Category: Online Shop (SHOPEE)</option>
+            <option value="PETTYCASH_OTHER">Category: Pettycash Suppliers</option>
+            <option value="REGULAR_ONLY">Category: Regular Suppliers</option>
+            <option value="PETTYCASH_ALL">Category: Online Shop + Pettycash</option>
+            <option value="PETTYCASH_BELUM_PI">Online Shop &mdash; Pending PI</option>
+            <option value="PETTYCASH_BELUM_RP">Online Shop &mdash; Pending Release</option>
+            <option value="PETTYCASH_SUDAH_RP">Online Shop &mdash; Payment Released</option>
           </select>
         </div>
 
@@ -234,13 +237,13 @@
       </div>
     </section>
 
-    <!-- Collapsible Monitoring Pettycash Online Shop (SHOPEE (TOKO ONLINE)) -->
+    <!-- Collapsible Total Online Shop (SHOPEE (TOKO ONLINE)) -->
     <section class="surface pettycash-card collapsed" id="pettycashSection">
       <div class="pc-collapse-header" id="pcCollapseToggle" role="button" tabindex="0" aria-expanded="false">
         <div class="pc-header-left">
-          <span class="pc-badge">PETTYCASH</span>
+          <span class="pc-badge">ONLINE SHOP</span>
           <div>
-            <div class="pc-header-title">Pettycash Online Shop &mdash; SHOPEE (TOKO ONLINE)</div>
+            <div class="pc-header-title">Total Online Shop &mdash; SHOPEE (TOKO ONLINE)</div>
             <div class="pc-header-inline-stats">
               <span>Total: <strong id="pcInlineNominal">Rp 0</strong> (<span id="pcInlinePo">0</span> PO)</span>
               <span class="pc-sep">&bull;</span>
@@ -251,9 +254,9 @@
 
         <div class="pc-header-actions">
           <button type="button" id="btnTogglePettycashFilter" class="btn-pc-filter">
-            Filter Tabel Pettycash
+            Filter Tabel Online Shop
           </button>
-          <button type="button" id="btnPcCollapse" class="btn-pc-collapse" aria-label="Buka atau tutup detail Pettycash">
+          <button type="button" id="btnPcCollapse" class="btn-pc-collapse" aria-label="Buka atau tutup detail Online Shop">
             <span id="pcCollapseLabel">Buka Rincian</span>
             <span class="pc-chevron">&#9662;</span>
           </button>
@@ -261,11 +264,11 @@
       </div>
 
       <div class="pc-collapse-body" id="pcCollapseBody">
-        <!-- Ringkasan Nominal Pettycash + Outlet Tertinggi + Alur Dokumen Pettycash -->
+        <!-- Ringkasan Total Online Shop + Outlet Tertinggi + Alur Dokumen -->
         <div class="pc-overview-grid">
           <div class="pc-stat-box" data-quick-stage="PETTYCASH">
             <div class="pc-hero-top">
-              <span class="pc-hero-label">Total Pettycash Periode Aktif</span>
+              <span class="pc-hero-label">Total Online Shop Periode Aktif</span>
               <span class="pill pill-pc" id="pcShareNominalPill">0% Total PO</span>
             </div>
             <div class="pc-hero-nominal" id="pcTotalNominal">Rp 0</div>
@@ -278,7 +281,7 @@
 
           <div class="pc-stat-box pc-stat-spike" id="pcSpikeCard">
             <div class="pc-hero-top">
-              <span class="pc-spike-kicker">OUTLET PETTYCASH TERTINGGI</span>
+              <span class="pc-spike-kicker">OUTLET ONLINE SHOP TERTINGGI</span>
               <span class="pill pill-spike" id="pcTopSharePill">0% Porsi</span>
             </div>
             <div class="pc-spike-outlet" id="pcTopOutletName">-</div>
@@ -290,7 +293,7 @@
 
           <div class="pc-stat-box">
             <div class="pc-flow-head">
-              <span>Alur Dokumen Pettycash</span>
+              <span>Alur Dokumen Online Shop</span>
               <span class="pc-flow-caption">Klik untuk filter</span>
             </div>
             <div class="pc-flow-bars">
@@ -329,14 +332,14 @@
           </div>
         </div>
 
-        <!-- Bar Ranking Pettycash per Outlet (Grid 2 Kolom Ringkas) -->
+        <!-- Bar Ranking Online Shop per Outlet (Grid 2 Kolom Ringkas) -->
         <div class="pc-ranking-box">
           <div class="pc-ranking-header">
-            <h3>Ranking Pettycash per Outlet (Terbesar &rarr; Terkecil)</h3>
+            <h3>Ranking Online Shop per Outlet (Terbesar &rarr; Terkecil)</h3>
             <span class="pc-ranking-hint">Klik outlet untuk filter tabel</span>
           </div>
           <div id="pettycashOutletBars" class="pc-bars-grid">
-            <div class="empty-state">Memuat bar Pettycash outlet...</div>
+            <div class="empty-state">Memuat bar Online Shop outlet...</div>
           </div>
         </div>
       </div>
@@ -358,11 +361,10 @@
             <span><i class="dot fill-pi"></i>PI</span>
             <span><i class="dot fill-pp"></i>PP</span>
             <span><i class="dot fill-rp"></i>Release</span>
-            <span><i class="dot fill-pc"></i>Pettycash</span>
           </div>
           <select id="outletSort" aria-label="Urutan Outlet">
             <option value="name_asc">Urutkan: Nama Outlet (A &rarr; Z)</option>
-            <option value="pc_desc">Urutkan: Pettycash Terbesar (Meledak)</option>
+            <option value="pc_desc">Urutkan: Online Shop Terbesar</option>
             <option value="gr_asc">Urutkan: Progres GR Terendah</option>
             <option value="pi_asc">Urutkan: Progres PI Terendah</option>
             <option value="pp_asc">Urutkan: Progres PP Terendah</option>
@@ -426,7 +428,7 @@
           <input
             type="search"
             id="searchInput"
-            placeholder="Cari No. PO, GR, PI, PP, Release, Supplier, Outlet..."
+            placeholder="Cari No. PO, GR, PI, PP, Release, Supplier, Outlet, Nama Item..."
           />
           <select id="sortBy" aria-label="Sorting Tabel">
             <option value="date_desc">Urutkan: Tanggal PO (Terbaru)</option>

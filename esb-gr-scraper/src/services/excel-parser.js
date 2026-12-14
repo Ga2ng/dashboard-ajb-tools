@@ -148,6 +148,7 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     poTotal: idxOf('Purchase Total'),
     grNumber: idxOf('Goods Receipt Number'),
     grDate: idxOf('Goods Receipt Date'),
+    grQty: idxOf('Goods Receipt Qty'),
     grTotal: idxOf('Goods Receipt Total'),
     piNumber: idxOf('Purchase Invoice Number'),
     piDate: idxOf('Purchase Invoice Date'),
@@ -206,14 +207,14 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     if (docTotal > entry.po_total) entry.po_total = docTotal;
 
     // Mode Detail: 1 PO punya banyak baris produk & baris bisa berulang per GR/PI/PP/RP.
-    // Catat per-grup dokumen agar total PO tidak terhitung ganda.
+    // Catat per-grup dokumen agar total PO & daftar item produk tidak terhitung ganda.
     if (col.product >= 0) {
-      const lineKey = [
-        String(r[col.product] || '').trim(),
-        col.unit >= 0 ? String(r[col.unit] || '').trim() : '',
-        col.qty >= 0 ? String(r[col.qty] || '').trim() : '',
-        docTotal
-      ].join('|');
+      const prodName = String(r[col.product] || '').trim();
+      const unitStr = col.unit >= 0 ? String(r[col.unit] || '').trim() : '';
+      const qtyStr = col.qty >= 0 ? String(r[col.qty] || '').trim() : '';
+      const grQtyStr = col.grQty >= 0 ? String(r[col.grQty] || '').trim() : '';
+      const grLineTotVal = parseEsbAmount(r[col.grTotal]);
+      const lineKey = [prodName, unitStr, qtyStr, docTotal].join('|');
       const sig = [
         String(r[col.grNumber] || '').trim(),
         String(r[col.piNumber] || '').trim(),
@@ -222,8 +223,18 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
       ].join('|');
       if (!entry.lineGroups.has(sig)) entry.lineGroups.set(sig, new Map());
       const g = entry.lineGroups.get(sig);
-      const prev = g.get(lineKey) || { count: 0, total: docTotal };
+      const prev = g.get(lineKey) || {
+        count: 0,
+        total: docTotal,
+        p: prodName,
+        u: unitStr,
+        q: qtyStr,
+        gq: grQtyStr,
+        gt: grLineTotVal
+      };
       prev.count += 1;
+      if (!prev.gq && grQtyStr) prev.gq = grQtyStr;
+      if (!prev.gt && grLineTotVal > 0) prev.gt = grLineTotVal;
       g.set(lineKey, prev);
     }
     if (!entry.pr_number && prNum) entry.pr_number = prNum;
@@ -379,10 +390,47 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
     return sum > 0 ? sum : fallbackTotal || 0;
   }
 
+  function extractDeduplicatedItems(lineGroups) {
+    if (!lineGroups || lineGroups.size === 0) return [];
+    const mult = new Map();
+    for (const g of lineGroups.values()) {
+      for (const [lk, v] of g.entries()) {
+        const cur = mult.get(lk);
+        if (!cur || v.count > cur.count) {
+          mult.set(lk, { ...v });
+        } else {
+          if (!cur.gq && v.gq) cur.gq = v.gq;
+          if (!cur.gt && v.gt > 0) cur.gt = v.gt;
+        }
+      }
+    }
+    const items = [];
+    for (const v of mult.values()) {
+      const repeat = Math.max(1, v.count || 1);
+      for (let k = 0; k < repeat; k++) {
+        items.push({
+          p: v.p || '-',
+          u: v.u || '',
+          q: v.q || '',
+          t: Math.round((v.total || 0) * 100) / 100,
+          gq: v.gq || '',
+          gt: Math.round((v.gt || 0) * 100) / 100
+        });
+      }
+    }
+    return items;
+  }
+
   for (const item of poMap.values()) {
+    let poItems = [];
     if (item.lineGroups.size > 0) {
       const sumLines = sumDeduplicatedLineGroups(item.lineGroups, item.po_total);
       if (sumLines > 0) item.po_total = sumLines;
+      poItems = extractDeduplicatedItems(item.lineGroups);
+    }
+    let itemsJson = poItems.length > 0 ? JSON.stringify(poItems) : '';
+    if (itemsJson.length > 45000) {
+      itemsJson = JSON.stringify(poItems.slice(0, 250));
     }
 
     const grNumbers = Array.from(item.grMap.keys());
@@ -462,7 +510,8 @@ function parsePurchaseFlowExcel(input, sourceFileName = 'Purchase Flow Report.xl
       return_number: retNumbers.join(', '),
       return_total: Math.round(retTotal * 100) / 100,
       report_at: reportAt,
-      source_file: sourceFileName
+      source_file: sourceFileName,
+      items_json: itemsJson
     });
   }
 

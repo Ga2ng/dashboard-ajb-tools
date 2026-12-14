@@ -1,5 +1,5 @@
 {
-  "batchSize": 400,
+  "batchSize": 1000,
   "pageTimeoutMs": 45000,
   "queuePollIntervalMs": 3000,
   "queueTimeoutMs": 300000,

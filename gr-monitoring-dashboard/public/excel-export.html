@@ -158,7 +158,9 @@
     const dataStartRow = startHeaderRow + 1;
     rows.forEach((r, idx) => {
       const rowNum = dataStartRow + idx;
-      const isPc = Boolean(r.is_pettycash);
+      const isShopee = Boolean(r.is_online_shop || r.category === 'SHOPEE');
+      const isPetty = Boolean(r.is_pettycash_other || r.category === 'PETTYCASH');
+      const catLabel = isShopee ? 'SHOPEE (ONLINE SHOP)' : isPetty ? 'PETTYCASH' : 'Regular';
       const row = ws.getRow(rowNum);
       row.values = [
         idx + 1,
@@ -166,7 +168,7 @@
         r.po_date || '',
         r.branch_name || '',
         r.supplier_name || '',
-        isPc ? 'PETTYCASH SHOPEE' : 'Regular',
+        catLabel,
         Number(r.po_total || 0),
         r.flow_stage || 'PO',
         r.has_gr ? 'Completed' : 'Pending GR',
@@ -200,10 +202,16 @@
       row.getCell(7).numFmt = '"Rp "#,##0';
       row.getCell(7).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: EX_COLORS.text } };
 
-      // Category Badge (Pettycash Shopee)
-      if (isPc) {
+      // Category Badge (3 Kategori: SHOPEE Oranye | PETTYCASH Kuning | Regular Netral)
+      if (isShopee) {
         row.getCell(6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EX_COLORS.pcBg } };
         row.getCell(6).font = { name: 'Calibri', size: 9, bold: true, color: { argb: EX_COLORS.pcText } };
+        row.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
+      } else if (isPetty) {
+        row.getCell(6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EX_COLORS.warnBg } };
+        row.getCell(6).font = { name: 'Calibri', size: 9, bold: true, color: { argb: EX_COLORS.warnText } };
+        row.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
+      } else {
         row.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
       }
 
@@ -370,7 +378,9 @@
     const fPi = rows.filter((r) => r.has_pi);
     const fPp = rows.filter((r) => r.has_pp);
     const fRp = rows.filter((r) => r.has_rp);
-    const fPc = rows.filter((r) => r.is_pettycash);
+    const fShopee = rows.filter((r) => r.is_online_shop || r.category === 'SHOPEE');
+    const fPetty = rows.filter((r) => r.is_pettycash_other || r.category === 'PETTYCASH');
+    const fReg = rows.filter((r) => !r.is_online_shop && !r.is_pettycash_other && r.category !== 'SHOPEE' && r.category !== 'PETTYCASH');
     const pctOf = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
 
     const kpiRowsData = [
@@ -379,7 +389,9 @@
       ['3. PI (Purchase Invoice)', fPi.length, totalFiltered - fPi.length, pctOf(fPi.length, totalFiltered), fPi.reduce((s, r) => s + Number(r.po_total || 0), 0), 'Invoice tercatat', EX_COLORS.piBg],
       ['4. PP (Purchase Payment)', fPp.length, totalFiltered - fPp.length, pctOf(fPp.length, totalFiltered), fPp.reduce((s, r) => s + Number(r.po_total || 0), 0), 'Pengajuan pembayaran', EX_COLORS.ppBg],
       ['5. Release Payment (RP)', fRp.length, totalFiltered - fRp.length, pctOf(fRp.length, totalFiltered), fRp.reduce((s, r) => s + Number(r.po_total || 0), 0), 'Pembayaran dirilis', EX_COLORS.rpBg],
-      ['Pettycash (SHOPEE ONLINE)', fPc.length, '-', pctOf(fPc.reduce((s, r) => s + Number(r.po_total || 0), 0), fPoNom), fPc.reduce((s, r) => s + Number(r.po_total || 0), 0), '% dari total nominal PO', EX_COLORS.pcBg]
+      ['Kategori: Online Shop (SHOPEE)', fShopee.length, '-', pctOf(fShopee.reduce((s, r) => s + Number(r.po_total || 0), 0), fPoNom), fShopee.reduce((s, r) => s + Number(r.po_total || 0), 0), '% dari total nominal PO', EX_COLORS.pcBg],
+      ['Kategori: Pettycash Suppliers', fPetty.length, '-', pctOf(fPetty.reduce((s, r) => s + Number(r.po_total || 0), 0), fPoNom), fPetty.reduce((s, r) => s + Number(r.po_total || 0), 0), '% dari total nominal PO', EX_COLORS.warnBg],
+      ['Kategori: Regular Suppliers', fReg.length, '-', pctOf(fReg.reduce((s, r) => s + Number(r.po_total || 0), 0), fPoNom), fReg.reduce((s, r) => s + Number(r.po_total || 0), 0), '% dari total nominal PO', EX_COLORS.neutralBg]
     ];
 
     kpiRowsData.forEach((kr, i) => {
@@ -397,15 +409,15 @@
       r.getCell(5).numFmt = '"Rp "#,##0';
     });
 
-    // Outlet/Branch Summary Table on Tab 1 (starting Row 16)
-    const outTitleRow = 16;
+    // Outlet/Branch Summary Table on Tab 1 (starting Row 18 karena KPI sekarang 8 baris)
+    const outTitleRow = 18;
     wsSum.mergeCells(outTitleRow, 1, outTitleRow, sumCols);
     wsSum.getCell(outTitleRow, 1).value = `REKAP PROGRES PER ${scopeUpper === 'CENTRAL' ? 'BRANCH CENTRAL' : 'OUTLET'}`;
     wsSum.getCell(outTitleRow, 1).font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: EX_COLORS.white } };
     wsSum.getCell(outTitleRow, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EX_COLORS.slateHeader } };
     wsSum.getRow(outTitleRow).height = 22;
 
-    const outHdr = wsSum.getRow(17);
+    const outHdr = wsSum.getRow(19);
     outHdr.values = [
       'No',
       'Outlet / Branch',
@@ -418,7 +430,7 @@
       'PP Done',
       'RP Done',
       'Pending RP',
-      'Pettycash Shopee (Rp)'
+      'Online Shop Shopee (Rp)'
     ];
     outHdr.height = 22;
     outHdr.eachCell((cell, c) => {
@@ -429,7 +441,7 @@
     });
 
     const outletsList = data.outletProgress || [];
-    const outDataStart = 18;
+    const outDataStart = 20;
     outletsList.forEach((o, idx) => {
       const r = wsSum.getRow(outDataStart + idx);
       r.height = 19;

@@ -29,6 +29,30 @@ const APP_CONFIG = {
     'OTEWE KOPI',
     'PASAR TERANG by Kedai Ciamso'
   ],
+  // Daftar 20 supplier kategori PETTYCASH (di luar Online Shop Shopee)
+  PETTYCASH_SUPPLIERS: [
+    'YAKULT',
+    'UD BINTANG JAYA MAKMUR',
+    'SAHABAT PANGAN',
+    'SAMARA',
+    'FOODY SHOP',
+    'RUME PASTRY',
+    'SEMBILAN SEMBILAN',
+    'SURABAYA ES',
+    'MV BAKED HOUSE',
+    'PT SURABAYA ES SEJAHTERA',
+    'SUPERMARKET',
+    'J&P',
+    'UD BINTANG MAKMUR JAYA',
+    'AMANAH SUPLIER JOGJA',
+    'EFRAN BERKAT ADITAMA',
+    'JAYA RAYA PLASTIK',
+    'GIGIH SUPPLIES',
+    'CV AGUNG PUTRA PRATAMA',
+    'SEJATI - SUPLER AIR MINERAL',
+    'SEJATI - SUPPLIER AIR MINERAL',
+    'PT TIRTA UTAMA ABADI'
+  ],
   PO_FLOW_HEADERS: [
     'PO_NUMBER',       // 0  (A)
     'PO_DATE',         // 1  (B)
@@ -57,7 +81,8 @@ const APP_CONFIG = {
     'RETURN_TOTAL',    // 24 (Y)
     'SOURCE_FILE',     // 25 (Z)
     'UPDATED_AT',      // 26 (AA)
-    'REPORT_AT'        // 27 (AB) Waktu laporan ESB dibuat; mencegah data lama menimpa data baru
+    'REPORT_AT',       // 27 (AB) Waktu laporan ESB dibuat
+    'ITEMS_JSON'       // 28 (AC) Rincian item produk per PO (JSON ringkas)
   ],
   SYNC_HEADERS: [
     'SYNC_ID',

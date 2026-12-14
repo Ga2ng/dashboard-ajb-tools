@@ -44,20 +44,32 @@ async function postToAppsScript(payload, profile = 'outlet') {
     ...payload
   });
 
-  // Jaringan tidak stabil: ulangi hingga 4x (aman karena upsert bersifat idempoten)
+  // Jaringan tidak stabil / transient HTTP 5xx Apps Script: ulangi hingga 4x dengan timeout 60 detik
   let response;
   let lastErr;
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
-      response = await fetch(url, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json'
-        },
-        body: bodyStr
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 60000);
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json'
+          },
+          body: bodyStr,
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (response.status >= 500 && attempt < 4) {
+        lastErr = new Error(`Apps Script HTTP ${response.status}`);
+        await new Promise((r) => setTimeout(r, attempt * 2500));
+        continue;
+      }
       break;
     } catch (err) {
       lastErr = err;

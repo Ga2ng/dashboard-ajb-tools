@@ -92,13 +92,7 @@ async function syncParsedExcelToSheets({
       periodEnd: effectiveEnd,
       sourceFile,
       stats: parsedExcel.stats,
-      rawExport: isFirstBatch
-        ? {
-            metadata: parsedExcel.metadata,
-            headers: rawHeaders,
-            rows: rawRows.slice(0, 2000)
-          }
-        : null,
+      rawExport: null,
       records: batch,
       batchIndex: idx + 1,
       totalBatches: batches.length,

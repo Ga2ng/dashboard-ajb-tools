@@ -297,6 +297,27 @@ async function setReportPeriodInput(page, periodStart, periodEnd) {
   return rangeStr;
 }
 
+function pruneOldDownloads(dirPath, keepCount = 5) {
+  try {
+    if (!fs.existsSync(dirPath)) return;
+    const files = fs
+      .readdirSync(dirPath)
+      .filter((n) => /\.xlsx$/i.test(n) && !n.startsWith('~$'))
+      .map((n) => {
+        const fp = path.join(dirPath, n);
+        const st = fs.statSync(fp);
+        return { n, fp, mtimeMs: st.mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+    for (let i = keepCount; i < files.length; i++) {
+      try {
+        fs.unlinkSync(files[i].fp);
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+
 /**
  * Mengunduh file .xlsx dari link /download/s3-report-file menggunakan sesi login Chrome
  * tanpa membuka Excel.
@@ -323,6 +344,7 @@ async function downloadExcelFromQueueItem(page, queueItem, profile = 'outlet') {
       const body = await response.body();
       if (body && body.length > 100 && body[0] === 0x50 && body[1] === 0x4b) {
         fs.writeFileSync(destPath, body);
+        pruneOldDownloads(downloadsDir, 5);
         return { buffer: body, savedPath: destPath, fileName: safeName };
       }
     }
@@ -349,6 +371,7 @@ async function downloadExcelFromQueueItem(page, queueItem, profile = 'outlet') {
   if (downloadObj) {
     await downloadObj.saveAs(destPath);
     const buffer = fs.readFileSync(destPath);
+    pruneOldDownloads(downloadsDir, 5);
     await closeQueueDropdownIfOpen(page);
     return { buffer, savedPath: destPath, fileName: safeName };
   }
@@ -371,6 +394,7 @@ async function downloadExcelFromQueueItem(page, queueItem, profile = 'outlet') {
       if (found) {
         const buffer = fs.readFileSync(found.fp);
         fs.writeFileSync(destPath, buffer);
+        pruneOldDownloads(downloadsDir, 5);
         await closeQueueDropdownIfOpen(page);
         return { buffer, savedPath: destPath, fileName: found.n };
       }

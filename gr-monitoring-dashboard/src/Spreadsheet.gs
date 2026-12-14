@@ -245,7 +245,7 @@ function ensureTextFormatOnPoColumns(poSheet, startRow, rowCount) {
       'Q' + startRow + ':R' + endRow,
       'U' + startRow + ':V' + endRow,
       'X' + startRow + ':X' + endRow,
-      'AA' + startRow + ':AB' + endRow
+      'AA' + startRow + ':AC' + endRow
     ])
     .setNumberFormat('@');
 }
@@ -289,6 +289,7 @@ function processSyncBatch(payload) {
       r[21] = formatDateYmd(r[21]);
       r[26] = String(r[26] || '');
       r[27] = String(r[27] || '');
+      r[28] = String(r[28] || '');
       const key = buildPoUniqueKey(r[2], r[0]);
       if (keyToIndex[key] !== undefined) hasDuplicateExisting = true;
       keyToIndex[key] = i;
@@ -296,6 +297,7 @@ function processSyncBatch(payload) {
     const reportAtDefault = String(payload.report_at || '');
 
     const rowsToAppend = [];
+    const changedIndices = [];
     let hasInPlaceUpdates = false;
     let newCount = 0;
     let updatedCount = 0;
@@ -352,6 +354,7 @@ function processSyncBatch(payload) {
       const recSourceFile = String(rec.source_file || sourceFile);
 
       const recReportAt = String(rec.report_at || reportAtDefault || '');
+      const recItemsJson = String(rec.items_json || '');
 
       const rowArr = [
         poNumber,
@@ -381,7 +384,8 @@ function processSyncBatch(payload) {
         retTotal,
         recSourceFile,
         nowStr,
-        recReportAt
+        recReportAt,
+        recItemsJson
       ];
 
       const key = buildPoUniqueKey(branchName, poNumber);
@@ -415,10 +419,13 @@ function processSyncBatch(payload) {
           Number(cur[14] || 0) !== piTotal ||
           Number(cur[18] || 0) !== ppTotal ||
           Number(cur[22] || 0) !== rpTotal ||
-          String(cur[27] || '') !== recReportAt;
+          (recItemsJson && String(cur[28] || '') !== recItemsJson);
 
         if (changed) {
+          // Pertahankan items_json lama jika laporan baru mode Summary (items_json kosong)
+          if (!recItemsJson && cur[28]) rowArr[28] = String(cur[28]);
           existingRows[existIdx] = rowArr;
+          changedIndices.push(existIdx);
           hasInPlaceUpdates = true;
           updatedCount++;
         } else {
@@ -429,8 +436,9 @@ function processSyncBatch(payload) {
       }
     }
 
+    // Gabungkan seluruh baris di memori terlebih dahulu agar tidak perlu baca-tulis ulang ribuan baris ganda
+    let workingRows = existingRows;
     if (hasDuplicateExisting) {
-      // Bersihkan baris dobel yang sudah terlanjur ada (pertahankan laporan terbaru)
       const best = {};
       for (let i = 0; i < existingRows.length; i++) {
         const k = buildPoUniqueKey(existingRows[i][2], existingRows[i][0]);
@@ -441,28 +449,12 @@ function processSyncBatch(payload) {
       }
       const keep = {};
       Object.keys(best).forEach(function (k) { keep[best[k]] = true; });
-      const deduped = existingRows.filter(function (_, idx) { return keep[idx]; });
-      poSheet.getRange(2, 1, existingRows.length, numCols).clearContent();
-      ensureTextFormatOnPoColumns(poSheet, 2, deduped.length);
-      poSheet.getRange(2, 1, deduped.length, numCols).setValues(deduped);
-      existingRows.length = 0;
-      Array.prototype.push.apply(existingRows, deduped);
-      hasInPlaceUpdates = false;
+      workingRows = existingRows.filter(function (_, idx) { return keep[idx]; });
     }
 
-    if (hasInPlaceUpdates && existingRows.length > 0) {
-      poSheet.getRange(2, 1, existingRows.length, numCols).setValues(existingRows);
-    }
-
-    if (rowsToAppend.length > 0) {
-      const appendStartRow = poSheet.getLastRow() + 1;
-      ensureTextFormatOnPoColumns(poSheet, appendStartRow, rowsToAppend.length);
-      poSheet.getRange(appendStartRow, 1, rowsToAppend.length, numCols).setValues(rowsToAppend);
-    }
-
-    // Rekonsiliasi hapus: pada batch terakhir, hapus PO di dalam rentang [periodStart..periodEnd]
-    // yang sudah tidak ada lagi di file export Excel ESB (misal PO Pending GR yang dihapus admin).
+    // Rekonsiliasi hapus di memori (tanpa membaca ulang sheet!) pada batch terakhir
     let deletedCount = 0;
+    let combinedForPrune = null;
     if (
       payload.is_final_batch &&
       periodStart &&
@@ -489,49 +481,77 @@ function processSyncBatch(payload) {
         Boolean(supplierFilterRaw) && !/^all$/i.test(supplierFilterRaw);
       const specificSupplierUpper = supplierFilterRaw.toUpperCase();
 
-      const curLastRow = poSheet.getLastRow();
-      if (curLastRow >= 2) {
-        const allCurrentRows = poSheet.getRange(2, 1, curLastRow - 1, numCols).getValues();
-        const keptRows = [];
-        for (let i = 0; i < allCurrentRows.length; i++) {
-          const r = allCurrentRows[i];
-          const rPoDate = formatDateYmd(r[1]);
-          r[1] = rPoDate;
-          r[9] = formatDateYmd(r[9]);
-          r[13] = formatDateYmd(r[13]);
-          r[17] = formatDateYmd(r[17]);
-          r[21] = formatDateYmd(r[21]);
-          r[26] = String(r[26] || '');
-          r[27] = String(r[27] || '');
+      const allMemRows = workingRows.concat(rowsToAppend);
+      const keptRows = [];
+      for (let i = 0; i < allMemRows.length; i++) {
+        const r = allMemRows[i];
+        const rPoDate = formatDateYmd(r[1]);
+        const inPeriod = Boolean(rPoDate && rPoDate >= periodStart && rPoDate <= periodEnd);
+        const rBranchUpper = String(r[2] || '').trim().toUpperCase();
+        const rSupplierUpper = String(r[3] || '').trim().toUpperCase();
+        const matchesBranch =
+          !hasSpecificBranch || specificBranchesUpper.indexOf(rBranchUpper) !== -1;
+        const matchesSupplier =
+          !hasSpecificSupplier || rSupplierUpper === specificSupplierUpper;
 
-          const inPeriod = Boolean(rPoDate && rPoDate >= periodStart && rPoDate <= periodEnd);
-          const rBranchUpper = String(r[2] || '').trim().toUpperCase();
-          const rSupplierUpper = String(r[3] || '').trim().toUpperCase();
-          const matchesBranch =
-            !hasSpecificBranch || specificBranchesUpper.indexOf(rBranchUpper) !== -1;
-          const matchesSupplier =
-            !hasSpecificSupplier || rSupplierUpper === specificSupplierUpper;
-
-          const key = buildPoUniqueKey(r[2], r[0]);
-          if (inPeriod && matchesBranch && matchesSupplier && !activeKeySet[key]) {
-            deletedCount++;
-          } else {
-            keptRows.push(r);
-          }
+        const key = buildPoUniqueKey(r[2], r[0]);
+        if (inPeriod && matchesBranch && matchesSupplier && !activeKeySet[key]) {
+          deletedCount++;
+        } else {
+          keptRows.push(r);
         }
+      }
 
-        if (deletedCount > 0) {
-          poSheet.getRange(2, 1, allCurrentRows.length, numCols).clearContent();
-          if (keptRows.length > 0) {
-            ensureTextFormatOnPoColumns(poSheet, 2, keptRows.length);
-            poSheet.getRange(2, 1, keptRows.length, numCols).setValues(keptRows);
-          }
-        }
+      if (deletedCount > 0) {
+        combinedForPrune = keptRows;
       }
     }
 
+    const oldRowCount = existingRows.length;
+    if (combinedForPrune !== null) {
+      // 1x tulis bersih saat ada baris yang terhapus
+      if (combinedForPrune.length > 0) {
+        poSheet.getRange(2, 1, combinedForPrune.length, numCols).setValues(combinedForPrune);
+      }
+      if (oldRowCount > combinedForPrune.length) {
+        poSheet
+          .getRange(2 + combinedForPrune.length, 1, oldRowCount - combinedForPrune.length, numCols)
+          .clearContent();
+      }
+    } else if (hasDuplicateExisting) {
+      const fullOut = workingRows.concat(rowsToAppend);
+      if (fullOut.length > 0) {
+        poSheet.getRange(2, 1, fullOut.length, numCols).setValues(fullOut);
+      }
+      if (oldRowCount > fullOut.length) {
+        poSheet.getRange(2 + fullOut.length, 1, oldRowCount - fullOut.length, numCols).clearContent();
+      }
+    } else {
+      // Jalur cepat: jika hanya sedikit baris berubah (<= 15), update hanya baris itu saja; jika > 15, 1x setValues massal
+      if (hasInPlaceUpdates && existingRows.length > 0) {
+        if (changedIndices.length > 0 && changedIndices.length <= 15) {
+          for (let i = 0; i < changedIndices.length; i++) {
+            const idx = changedIndices[i];
+            poSheet.getRange(2 + idx, 1, 1, numCols).setValues([existingRows[idx]]);
+          }
+        } else {
+          poSheet.getRange(2, 1, existingRows.length, numCols).setValues(existingRows);
+        }
+      }
+
+      if (rowsToAppend.length > 0) {
+        const appendStartRow = oldRowCount + 2;
+        ensureTextFormatOnPoColumns(poSheet, appendStartRow, rowsToAppend.length);
+        poSheet.getRange(appendStartRow, 1, rowsToAppend.length, numCols).setValues(rowsToAppend);
+      }
+    }
+
+    // Hanya bangun ulang CENTRAL_SUMMARY jika belum ada baris branch sama sekali (hindari formula storm & timeout HTTP 500)
     if (scope === 'central' && payload.is_final_batch) {
-      buildSummarySheetLayout(ss, 'central');
+      const cenSum = ss.getSheetByName(APP_CONFIG.CENTRAL_SHEETS.SUMMARY);
+      if (!cenSum || cenSum.getLastRow() < 12) {
+        buildSummarySheetLayout(ss, 'central');
+      }
     }
 
     upsertSyncLog(logSheet, {

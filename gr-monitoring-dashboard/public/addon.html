@@ -210,6 +210,8 @@
     .stat-pill.ok strong { color: #15803d; }
     .stat-pill.ongkir { background: #eff6ff; border-color: #93c5fd; }
     .stat-pill.ongkir strong { color: #1d4ed8; }
+    .stat-pill.pi-alert { background: #faf5ff; border-color: #d8b4fe; }
+    .stat-pill.pi-alert strong { color: #6b21a8; }
 
     .sheet-list {
       max-height: 290px;
@@ -336,6 +338,10 @@
         <div class="stat-pill bad">
           <span>GR Tidak Ada di ESB</span>
           <strong id="stNoEsb">0</strong>
+        </div>
+        <div class="stat-pill pi-alert">
+          <span>Sudah di-PI (Ungu)</span>
+          <strong id="stSudahPi">0</strong>
         </div>
         <div class="stat-pill warn">
           <span>GR ESB Belum di Excel</span>
@@ -652,6 +658,7 @@
           el('stHargaBeda').textContent = res.counts.hargaBeda;
           el('stOngkir').textContent = res.counts.adaOngkir || 0;
           el('stNoEsb').textContent = res.counts.tidakAdaDiEsb;
+          el('stSudahPi').textContent = res.counts.sudahPi || 0;
           el('stNoExcel').textContent = res.counts.tidakAdaDiExcel;
           el('compareResultBox').classList.remove('hidden');
           loadSheetsList();

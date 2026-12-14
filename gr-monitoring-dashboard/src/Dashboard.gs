@@ -11,9 +11,22 @@ function getCurrentMonthRangeWib() {
   };
 }
 
-function isPettycashSupplier(supplierName) {
+function isOnlineShopSupplier(supplierName) {
   const s = String(supplierName || '').trim();
   return /^shopee\s*\(\s*toko\s*online\s*\)$/i.test(s) || /shopee.*toko\s*online/i.test(s);
+}
+
+function isPettycashSupplier(supplierName) {
+  const s = String(supplierName || '').trim().toUpperCase();
+  if (!s) return false;
+  const list = APP_CONFIG.PETTYCASH_SUPPLIERS || [];
+  for (let i = 0; i < list.length; i++) {
+    const target = String(list[i] || '').trim().toUpperCase();
+    if (target && (s === target || s.indexOf(target) !== -1)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function roundPct1(part, whole) {
@@ -68,7 +81,9 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
     const branchName = String(r[2] || '-').trim();
     const supplierName = String(r[3] || '-').trim();
     const poTotal = Number(r[5] || 0);
-    const isPettycash = isPettycashSupplier(supplierName);
+    const isOnlineShop = isOnlineShopSupplier(supplierName);
+    const isPettycashOther = !isOnlineShop && isPettycashSupplier(supplierName);
+    const poCategory = isOnlineShop ? 'SHOPEE' : isPettycashOther ? 'PETTYCASH' : 'REGULAR';
 
     const grNumber = String(r[8] || '').trim();
     const hasGr = String(r[7] || '') === 'SUDAH' || Boolean(grNumber);
@@ -94,12 +109,24 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
       supplierSet[supplierName] = true;
     }
 
+    let parsedItems = [];
+    const rawItemsStr = String(r[28] || '').trim();
+    if (rawItemsStr && rawItemsStr.charAt(0) === '[') {
+      try {
+        const tmp = JSON.parse(rawItemsStr);
+        if (Array.isArray(tmp)) parsedItems = tmp;
+      } catch (_) {}
+    }
+
     allRecords.push({
       po_number: poNumber,
       po_date: poDate,
       branch_name: branchName,
       supplier_name: supplierName,
-      is_pettycash: isPettycash,
+      category: poCategory,
+      is_pettycash: isOnlineShop,
+      is_online_shop: isOnlineShop,
+      is_pettycash_other: isPettycashOther,
       pr_number: String(r[4] || ''),
       po_total: poTotal,
       flow_stage: flowStage,
@@ -119,7 +146,8 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
       rp_number: rpNumber,
       rp_date: rpDate,
       rp_total: Number(r[22] || 0),
-      updated_at: String(r[26] || '')
+      updated_at: String(r[26] || ''),
+      items: parsedItems
     });
   }
 
@@ -164,9 +192,11 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
       sudah_rp: 0,
       belum_rp: 0,
       rp_pct: 0,
-      // Analitik Pettycash Online Shop (SHOPEE (TOKO ONLINE))
+      // Analitik Online Shop (SHOPEE) & Pettycash Suppliers per Outlet/Branch
       pettycash_po: 0,
       pettycash_nominal: 0,
+      pettycash_other_po: 0,
+      pettycash_other_nominal: 0,
       pettycash_gr: 0,
       pettycash_pi: 0,
       pettycash_pp: 0,
@@ -222,7 +252,7 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
     outletTotalNominalDateOnly[rec.branch_name] =
       (outletTotalNominalDateOnly[rec.branch_name] || 0) + rec.po_total;
 
-    if (rec.is_pettycash) {
+    if (rec.is_online_shop) {
       const st = outletMap[rec.branch_name];
       st.pettycash_po += 1;
       st.pettycash_nominal += rec.po_total;
@@ -231,6 +261,10 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
       if (rec.has_pp) st.pettycash_pp += 1;
       if (rec.has_rp) st.pettycash_rp += 1;
       totalAllOutletsPettycashNominal += rec.po_total;
+    } else if (rec.is_pettycash_other) {
+      const st = outletMap[rec.branch_name];
+      st.pettycash_other_po += 1;
+      st.pettycash_other_nominal += rec.po_total;
     }
   }
 
@@ -373,7 +407,10 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
       if (!supMap[sName]) {
         supMap[sName] = {
           supplier_name: sName,
-          is_pettycash: rec.is_pettycash,
+          category: rec.category,
+          is_pettycash: rec.is_online_shop,
+          is_online_shop: rec.is_online_shop,
+          is_pettycash_other: rec.is_pettycash_other,
           total_po: 0,
           po_nominal: 0,
           sudah_gr: 0,
@@ -422,12 +459,15 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
   // Filter status simpel: PO / GR / PI / PP / RP + Filter Pettycash
   const tableRecords = scopedRecords.filter(function (it) {
     if (stageFilter === 'ALL') return true;
-    if (stageFilter === 'PETTYCASH') return it.is_pettycash;
-    if (stageFilter === 'PETTYCASH_BELUM_GR') return it.is_pettycash && !it.has_gr;
-    if (stageFilter === 'PETTYCASH_BELUM_PI') return it.is_pettycash && !it.has_pi;
-    if (stageFilter === 'PETTYCASH_BELUM_PP') return it.is_pettycash && !it.has_pp;
-    if (stageFilter === 'PETTYCASH_BELUM_RP') return it.is_pettycash && !it.has_rp;
-    if (stageFilter === 'PETTYCASH_SUDAH_RP') return it.is_pettycash && it.has_rp;
+    if (stageFilter === 'PETTYCASH' || stageFilter === 'ONLINE_SHOP') return it.is_online_shop;
+    if (stageFilter === 'PETTYCASH_OTHER') return it.is_pettycash_other;
+    if (stageFilter === 'REGULAR_ONLY') return !it.is_online_shop && !it.is_pettycash_other;
+    if (stageFilter === 'PETTYCASH_ALL') return it.is_online_shop || it.is_pettycash_other;
+    if (stageFilter === 'PETTYCASH_BELUM_GR') return it.is_online_shop && !it.has_gr;
+    if (stageFilter === 'PETTYCASH_BELUM_PI') return it.is_online_shop && !it.has_pi;
+    if (stageFilter === 'PETTYCASH_BELUM_PP') return it.is_online_shop && !it.has_pp;
+    if (stageFilter === 'PETTYCASH_BELUM_RP') return it.is_online_shop && !it.has_rp;
+    if (stageFilter === 'PETTYCASH_SUDAH_RP') return it.is_online_shop && it.has_rp;
     if (stageFilter === 'SUDAH_GR') return it.has_gr;
     if (stageFilter === 'BELUM_GR') return !it.has_gr;
     if (stageFilter === 'GR_BELUM_PI') return it.has_gr && !it.has_pi;

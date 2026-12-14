@@ -215,6 +215,15 @@
               </div>
             </div>
 
+            <div class="outlet-cat-badges">
+              <button type="button" class="oc-badge oc-badge-shopee ${(o.pettycash_po || 0) === 0 ? 'oc-badge-zero' : ''} ${isSelected && el('filterStage').value === 'PETTYCASH' ? 'active' : ''}" data-oc-branch="${o.branch_name}" data-oc-stage="PETTYCASH" title="Online Shop (Shopee): ${formatRupiah(o.pettycash_nominal || 0)} — Klik untuk filter">
+                Online Shop: ${o.pettycash_po || 0}
+              </button>
+              <button type="button" class="oc-badge oc-badge-petty ${(o.pettycash_other_po || 0) === 0 ? 'oc-badge-zero' : ''} ${isSelected && el('filterStage').value === 'PETTYCASH_OTHER' ? 'active' : ''}" data-oc-branch="${o.branch_name}" data-oc-stage="PETTYCASH_OTHER" title="Pettycash Suppliers: ${formatRupiah(o.pettycash_other_nominal || 0)} — Klik untuk filter">
+                Pettycash: ${o.pettycash_other_po || 0}
+              </button>
+            </div>
+
             <div class="stage-bars">
               <div class="stage-row">
                 <span class="stage-tag">GR</span>
@@ -246,16 +255,6 @@
                   <div class="stage-fill fill-rp" style="width: ${o.rp_pct}%"></div>
                 </div>
                 <span class="stage-stat"><strong>${o.rp_pct}%</strong> (${o.sudah_rp}/${o.total_po})</span>
-              </div>
-
-              <div class="stage-divider"></div>
-
-              <div class="stage-row stage-row-pc" title="Pettycash SHOPEE (TOKO ONLINE): ${formatRupiah(o.pettycash_nominal)} (${o.pettycash_po} PO)">
-                <span class="stage-tag">PC</span>
-                <div class="stage-track">
-                  <div class="stage-fill fill-pc" style="width: ${o.pettycash_bar_pct || 0}%"></div>
-                </div>
-                <span class="stage-stat"><strong>${formatRupiah(o.pettycash_nominal || 0)}</strong></span>
               </div>
             </div>
 
@@ -326,6 +325,21 @@
             alert('Gagal mengambil data outlet: ' + (err.message || err));
           })
           .getOutletExportData(filters, branch, activeAuthToken);
+      });
+    });
+
+    grid.querySelectorAll('.oc-badge').forEach((badge) => {
+      badge.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const branch = badge.getAttribute('data-oc-branch');
+        const stage = badge.getAttribute('data-oc-stage');
+        const same = el('filterOutlet').value === branch && el('filterStage').value === stage;
+        el('filterOutlet').value = same ? 'ALL' : branch;
+        el('filterStage').value = same ? 'ALL' : stage;
+        loadData();
+        if (!same) {
+          el('poTableSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       });
     });
 
@@ -410,7 +424,7 @@
               <div>
                 <div class="outlet-name">
                   ${s.supplier_name}
-                  ${s.is_pettycash ? '<span class="supplier-pc-badge" style="margin-left:4px;">PETTYCASH</span>' : ''}
+                  ${s.is_online_shop ? '<span class="supplier-pc-badge" style="margin-left:4px;">SHOPEE</span>' : s.is_pettycash_other ? '<span class="supplier-petty-badge" style="margin-left:4px;">PETTY CASH</span>' : ''}
                 </div>
                 <div class="outlet-nominal">${formatRupiah(s.po_nominal)}</div>
               </div>
@@ -525,7 +539,7 @@
     const isPcStageActive = String(el('filterStage').value || '').startsWith('PETTYCASH');
     const toggleBtn = el('btnTogglePettycashFilter');
     toggleBtn.classList.toggle('active', isPcStageActive);
-    toggleBtn.textContent = isPcStageActive ? 'Reset Filter Pettycash' : 'Filter Tabel Pettycash';
+    toggleBtn.textContent = isPcStageActive ? 'Reset Filter Online Shop' : 'Filter Tabel Online Shop';
 
     // Render Horizontal Bar Ranking per Outlet (diurutkan dari Nominal Pettycash Terbesar -> Terkecil)
     const barsContainer = el('pettycashOutletBars');
@@ -592,6 +606,9 @@
 
     const filtered = rawRecords.filter((r) => {
       if (!q) return true;
+      const itemMatch = Array.isArray(r.items)
+        ? r.items.some((it) => String(it.p || '').toLowerCase().includes(q))
+        : false;
       return (
         r.po_number.toLowerCase().includes(q) ||
         r.gr_number.toLowerCase().includes(q) ||
@@ -600,7 +617,8 @@
         r.rp_number.toLowerCase().includes(q) ||
         r.rp_date.toLowerCase().includes(q) ||
         r.branch_name.toLowerCase().includes(q) ||
-        r.supplier_name.toLowerCase().includes(q)
+        r.supplier_name.toLowerCase().includes(q) ||
+        itemMatch
       );
     });
 
@@ -650,7 +668,9 @@
     }
 
     tbody.innerHTML = pageRows
-      .map((r) => {
+      .map((r, rowIdx) => {
+        const detailId = `po-det-${startIdx + rowIdx}`;
+        const items = Array.isArray(r.items) ? r.items : [];
         const grCell = r.has_gr
           ? `<span class="doc-primary">${r.gr_number}</span><span class="doc-sub">${r.gr_date || '-'}</span>`
           : `<span class="pill pill-pending">Pending GR</span>`;
@@ -667,16 +687,66 @@
           ? `<span class="doc-primary">${r.rp_date || '-'}</span><span class="doc-sub">${r.rp_number || 'Released'}</span>`
           : `<span class="pill pill-neutral">Pending Release</span>`;
 
+        const itemsHtml =
+          items.length > 0
+            ? `
+              <div class="item-subtable-wrap">
+                <table class="item-subtable">
+                  <thead>
+                    <tr>
+                      <th style="width: 34px;">#</th>
+                      <th>Nama Produk / Item</th>
+                      <th>Unit</th>
+                      <th class="num">Qty PO</th>
+                      <th class="num">Total PO</th>
+                      <th class="num">Qty GR</th>
+                      <th class="num">Total GR</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${items
+                      .map(
+                        (it, idx) => `
+                          <tr>
+                            <td>${idx + 1}</td>
+                            <td><strong>${it.p || '-'}</strong></td>
+                            <td>${it.u || '-'}</td>
+                            <td class="num">${it.q || '-'}</td>
+                            <td class="num"><strong>${formatRupiah(it.t || 0)}</strong></td>
+                            <td class="num">${it.gq || '-'}</td>
+                            <td class="num">${it.gt ? formatRupiah(it.gt) : '-'}</td>
+                          </tr>
+                        `
+                      )
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>
+            `
+            : `<div class="po-detail-empty">Detail item belum tersimpan untuk PO ini (tarik / sync ulang periode ini agar detail item produk terisi otomatis).</div>`;
+
         return `
-          <tr>
+          <tr class="po-summary-row" data-detail-id="${detailId}" title="Klik untuk melihat / menutup detail item PO">
             <td>
-              <span class="doc-primary">${r.po_number}</span>
-              <span class="doc-sub">${r.po_date}</span>
+              <div class="po-num-cell">
+                <span class="po-chevron">&#9656;</span>
+                <div>
+                  <span class="doc-primary">${r.po_number}</span>
+                  <span class="doc-sub">${r.po_date}</span>
+                  ${items.length > 0 ? `<span class="po-item-count-pill">${items.length} item</span>` : ''}
+                </div>
+              </div>
             </td>
             <td><strong>${r.branch_name}</strong></td>
             <td>
               <div>${r.supplier_name}</div>
-              ${r.is_pettycash ? '<span class="supplier-pc-badge">PETTYCASH &bull; ONLINE SHOP</span>' : ''}
+              ${
+                r.is_online_shop
+                  ? '<span class="supplier-pc-badge">SHOPEE &bull; ONLINE SHOP</span>'
+                  : r.is_pettycash_other
+                  ? '<span class="supplier-petty-badge">PETTY CASH</span>'
+                  : '<span class="supplier-reg-badge">REGULAR</span>'
+              }
             </td>
             <td class="num"><strong>${formatRupiah(r.po_total)}</strong></td>
             <td>
@@ -692,9 +762,35 @@
             <td>${ppCell}</td>
             <td>${rpCell}</td>
           </tr>
+          <tr class="po-detail-row hidden" id="${detailId}">
+            <td colspan="9">
+              <div class="po-detail-drawer">
+                <div class="po-detail-meta">
+                  <span>No PR: <strong>${r.pr_number || '-'}</strong></span>
+                  <span>PO Total: <strong>${formatRupiah(r.po_total)}</strong></span>
+                  <span>GR Total: <strong>${formatRupiah(r.gr_total)}</strong></span>
+                  <span>PI Total: <strong>${formatRupiah(r.pi_total)}</strong></span>
+                  <span>PP Total: <strong>${formatRupiah(r.pp_total)}</strong></span>
+                  <span>Release Total: <strong>${formatRupiah(r.rp_total)}</strong></span>
+                </div>
+                ${itemsHtml}
+              </div>
+            </td>
+          </tr>
         `;
       })
       .join('');
+
+    tbody.querySelectorAll('tr.po-summary-row').forEach((tr) => {
+      tr.addEventListener('click', () => {
+        const detId = tr.getAttribute('data-detail-id');
+        const detRow = el(detId);
+        if (!detRow) return;
+        const isOpening = detRow.classList.contains('hidden');
+        detRow.classList.toggle('hidden', !isOpening);
+        tr.classList.toggle('expanded', isOpening);
+      });
+    });
   }
 
   function renderDashboard(data) {

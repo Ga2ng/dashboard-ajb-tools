@@ -569,6 +569,7 @@ function addonRunCentralComparison(params) {
     cocok: 0,
     hargaBeda: 0,
     adaOngkir: 0,
+    sudahPi: 0,
     tidakAdaDiEsb: 0,
     tidakAdaDiExcel: 0,
     duplikatExcel: 0,
@@ -609,6 +610,10 @@ function addonRunCentralComparison(params) {
       totalNominalRawMatched += raw.grTotal;
       const diff = Math.round((ex.nominalExcel - raw.grTotal) * 100) / 100;
       const absDiff = Math.abs(diff);
+      const piList = Object.keys(raw.piNumbers);
+      const ppList = Object.keys(raw.ppNumbers);
+      const rpList = Object.keys(raw.rpNumbers);
+      const alreadyPi = piList.length > 0;
 
       if (isDup) {
         status = 'GR DUPLIKAT DI EXCEL';
@@ -616,12 +621,34 @@ function addonRunCentralComparison(params) {
         notes.push('No GR diinput ' + excelGrCount[ex.grNumber] + 'x di Excel!');
       }
 
-      if (absDiff <= toleranceRp) {
+      if (alreadyPi) {
+        counts.sudahPi += 1;
+        if (!status) {
+          status = 'SUDAH DI-PI (CEK DOBEL)';
+        }
+        let piMsg = 'PERINGATAN BEFORE-PI: No GR ini SUDAH DI-PI di ESB (' + piList.join(', ') + ')';
+        if (ppList.length > 0) piMsg += ' | PP: ' + ppList.join(', ');
+        if (rpList.length > 0) piMsg += ' | RP: ' + rpList.join(', ');
+        notes.push(piMsg + '.');
+
+        if (absDiff > toleranceRp) {
+          const arahPi = diff > 0 ? 'Excel lebih BESAR' : 'Excel lebih KECIL';
+          notes.push(
+            (hasOngkir ? 'Ada ongkir & ' : '') +
+              arahPi +
+              ' Rp ' +
+              Math.abs(diff).toLocaleString('id-ID') +
+              ' dibanding ESB.'
+          );
+        } else {
+          notes.push('Nominal cocok, namun dokumen sudah berstatus PI.');
+        }
+      } else if (absDiff <= toleranceRp) {
         if (!status) {
           status = 'COCOK (OK)';
           counts.cocok += 1;
         }
-        notes.push('Nominal cocok dengan ESB.');
+        notes.push('Nominal cocok dengan ESB & belum di-PI (siap proses PI).');
       } else if (hasOngkir) {
         if (!status) {
           status = 'HARGA BEDA (ONGKIR)';
@@ -645,11 +672,6 @@ function addonRunCentralComparison(params) {
           notes.push('INDIKASI PPN: Nilai ESB cocok dengan Amount Before Tax (belum termasuk PPN 11%).');
         }
       }
-
-      const piList = Object.keys(raw.piNumbers);
-      if (piList.length > 0) {
-        notes.push('Sudah PI di ESB: ' + piList.join(', '));
-      }
     }
 
     const diffVal = raw ? Math.round((ex.nominalExcel - raw.grTotal) * 100) / 100 : ex.nominalExcel;
@@ -657,18 +679,21 @@ function addonRunCentralComparison(params) {
     auditRows.push({
       status: status,
       isOngkirDiff: status === 'HARGA BEDA (ONGKIR)',
+      isAlreadyPi: status === 'SUDAH DI-PI (CEK DOBEL)',
       sortWeight:
         status === 'GR TIDAK ADA DI ESB RAW'
           ? 1
-          : status === 'HARGA BEDA (SELISIH)'
+          : status === 'SUDAH DI-PI (CEK DOBEL)'
           ? 2
-          : status === 'HARGA BEDA (ONGKIR)'
+          : status === 'HARGA BEDA (SELISIH)'
           ? 3
-          : status === 'GR DUPLIKAT DI EXCEL' || status === 'NO GR KOSONG DI EXCEL'
+          : status === 'HARGA BEDA (ONGKIR)'
           ? 4
-          : status === 'GR ADA DI ESB, TIDAK ADA DI EXCEL'
+          : status === 'GR DUPLIKAT DI EXCEL' || status === 'NO GR KOSONG DI EXCEL'
           ? 5
-          : 6,
+          : status === 'GR ADA DI ESB, TIDAK ADA DI EXCEL'
+          ? 6
+          : 7,
       row: [
         status,
         ex.grNumber || '(KOSONG)',
@@ -750,9 +775,9 @@ function addonRunCentralComparison(params) {
     ['Sheet Excel Import', excelSheetName, 'Waktu Analisa (WIB)', nowWibString()],
     ['Sheet Pembanding (Raw ESB)', rawSheetName, 'Toleransi Pembulatan', 'Rp ' + toleranceRp],
     ['Total Baris Excel Dianalisa', excelRows.length, 'Total GR Unik di Raw ESB', totalRawGrUnique],
-    ['COCOK (OK)', counts.cocok, 'HARGA BEDA (SELISIH)', counts.hargaBeda],
-    ['HARGA BEDA (ONGKIR)', counts.adaOngkir, 'GR TIDAK ADA DI ESB', counts.tidakAdaDiEsb],
-    ['GR DUPLIKAT / KOSONG DI EXCEL', counts.duplikatExcel + counts.grKosongExcel, 'GR ADA DI ESB, TIDAK ADA DI EXCEL', counts.tidakAdaDiExcel],
+    ['COCOK (OK — BELUM PI)', counts.cocok, 'HARGA BEDA (SELISIH)', counts.hargaBeda],
+    ['SUDAH DI-PI (CEK DOBEL)', counts.sudahPi, 'GR TIDAK ADA DI ESB', counts.tidakAdaDiEsb],
+    ['HARGA BEDA (ONGKIR)', counts.adaOngkir, 'GR DUPLIKAT / KOSONG / BELUM DI EXCEL', counts.duplikatExcel + counts.grKosongExcel + counts.tidakAdaDiExcel],
     ['Total Nominal Excel (Rp)', Math.round(totalNominalExcel), 'Total Nominal Raw (GR Cocok/Match)', Math.round(totalNominalRawMatched)],
     ['Selisih Nominal (Excel - Raw Match)', Math.round(totalSelisihNominal), 'Nominal GR ESB Belum Masuk Excel', Math.round(totalNominalMissingExcel)]
   ];
@@ -802,12 +827,13 @@ function addonRunCentralComparison(params) {
       .setValues(bodyValues);
 
     // Format angka & warna status per baris:
-    // Merah = GR TIDAK ADA DI ESB | Kuning = HARGA BEDA (SELISIH) | Biru = HARGA BEDA (ONGKIR) | Hijau = COCOK
+    // Merah = GR TIDAK ADA DI ESB | Ungu = SUDAH DI-PI (CEK DOBEL) | Kuning = HARGA BEDA | Biru = ONGKIR | Hijau = COCOK
     outSheet.getRange(startDataRow, 11, bodyValues.length, 4).setNumberFormat('#,##0');
 
     const rowBgColors = auditRows.map(function (a) {
       let bg = '#ffffff';
       if (a.status === 'GR TIDAK ADA DI ESB RAW') bg = '#fff5f5';
+      else if (a.isAlreadyPi) bg = '#faf5ff';
       else if (a.status === 'HARGA BEDA (SELISIH)') bg = '#fefce8';
       else if (a.isOngkirDiff) bg = '#eff6ff';
       const arr = [];
@@ -818,6 +844,7 @@ function addonRunCentralComparison(params) {
 
     const statusColors = auditRows.map(function (a) {
       if (a.status === 'GR TIDAK ADA DI ESB RAW') return ['#fee2e2'];
+      if (a.isAlreadyPi) return ['#e9d5ff'];
       if (a.status === 'HARGA BEDA (SELISIH)') return ['#fef08a'];
       if (a.isOngkirDiff) return ['#bfdbfe'];
       if (a.status === 'COCOK (OK)') return ['#dcfce7'];
@@ -825,6 +852,7 @@ function addonRunCentralComparison(params) {
     });
     const statusFontColors = auditRows.map(function (a) {
       if (a.status === 'GR TIDAK ADA DI ESB RAW') return ['#991b1b'];
+      if (a.isAlreadyPi) return ['#6b21a8'];
       if (a.status === 'HARGA BEDA (SELISIH)') return ['#854d0e'];
       if (a.isOngkirDiff) return ['#1e3a8a'];
       if (a.status === 'COCOK (OK)') return ['#166534'];
