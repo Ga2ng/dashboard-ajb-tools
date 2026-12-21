@@ -8,6 +8,7 @@ const settings = require('../../config/settings.json');
 const ENV_PATH = path.resolve(__dirname, '../../.env');
 const DEFAULT_REPORT_URL = 'https://erp.esb.co.id/report/report-po-payment';
 const DEFAULT_SO_URL = 'https://erp.esb.co.id/stock-opname';
+const DEFAULT_MENU_URL = 'https://erp.esb.co.id/menu';
 
 const browserInstances = {
   outlet: null,
@@ -38,6 +39,15 @@ function getStockOpnameUrl(profile = 'outlet') {
     return process.env.ESB_SO_URL_CENTRAL.trim();
   }
   return (process.env.ESB_SO_URL || DEFAULT_SO_URL).trim();
+}
+
+function getMenuUrl(profile = 'outlet') {
+  reloadEnv();
+  const p = normalizeProfile(profile);
+  if (p === 'central' && process.env.ESB_MENU_URL_CENTRAL) {
+    return process.env.ESB_MENU_URL_CENTRAL.trim();
+  }
+  return (process.env.ESB_MENU_URL || DEFAULT_MENU_URL).trim();
 }
 
 function getCdpUrl(profile = 'outlet') {
@@ -79,7 +89,12 @@ function launchChrome(initialMode = 'po', profile = 'outlet') {
 
   const cdpUrl = new URL(getCdpUrl(p));
   const port = cdpUrl.port || (p === 'central' ? '9223' : '9222');
-  const targetUrl = initialMode === 'so' ? getStockOpnameUrl(p) : getReportUrl(p);
+  const targetUrl =
+    initialMode === 'so'
+      ? getStockOpnameUrl(p)
+      : initialMode === 'menu'
+      ? getMenuUrl(p)
+      : getReportUrl(p);
 
   const child = spawn(
     chromePath,
@@ -132,6 +147,8 @@ async function evaluateSessionState(page) {
     const onReportPage = lowerUrl.includes('/report/report-po-payment');
     const onStockOpnamePage =
       lowerUrl.includes('/stock-opname') && !lowerUrl.includes('/stock-opname/view');
+    const onMenuPage =
+      /\/menu(\/index|\?|$|#)/.test(lowerUrl) && !lowerUrl.includes('/menu/update');
 
     const loginSelectors = settings.selectors?.loginIndicators || ["input[type='password']"];
     let hasLoginForm = false;
@@ -191,17 +208,27 @@ async function evaluateSessionState(page) {
       onStockOpnamePage &&
       (await page.locator('#trstockopnameheadform-stockopnamedate').count().catch(() => 0)) > 0;
 
+    const hasMenuSearchInput =
+      onMenuPage &&
+      (await page.locator('#msmenu-menuname').count().catch(() => 0)) > 0;
+
     const poReason = !onReportPage
-      ? 'Sudah login ESB, namun belum di halaman /report/report-po-payment. Klik "Ke Halaman Report PO".'
+      ? 'Sudah login ESB, namun belum di halaman /report/report-po-payment. Klik "Ke Page Purchase Flow".'
       : hasPeriodInput
       ? 'Siap! Sudah login & berada di halaman Report PO Payment'
       : 'Berada di /report/report-po-payment tetapi input periode belum terlihat';
 
     const soReason = !onStockOpnamePage
-      ? 'Sudah login ESB, namun belum di halaman /stock-opname. Klik "Ke Halaman Stock Opname".'
+      ? 'Sudah login ESB, namun belum di halaman /stock-opname. Klik "Ke Page Stock Opname".'
       : hasSoDateInput
       ? 'Siap! Sudah login & berada di halaman Stock Opname'
       : 'Berada di /stock-opname tetapi filter tanggal #trstockopnameheadform-stockopnamedate belum terlihat';
+
+    const menuReason = !onMenuPage
+      ? 'Sudah login ESB, namun belum di halaman /menu. Klik "Ke Page ESB Menu".'
+      : hasMenuSearchInput
+      ? 'Siap! Sudah login & berada di halaman ESB Menu (/menu)'
+      : 'Berada di /menu tetapi input pencarian #msmenu-menuname belum terlihat';
 
     return {
       url,
@@ -214,8 +241,12 @@ async function evaluateSessionState(page) {
       onStockOpnamePage,
       hasSoDateInput,
       soSessionReady: onStockOpnamePage && hasSoDateInput,
+      onMenuPage,
+      hasMenuSearchInput,
+      menuSessionReady: onMenuPage && hasMenuSearchInput,
       reason: poReason,
-      soReason
+      soReason,
+      menuReason
     };
   } catch (err) {
     return {
@@ -243,6 +274,14 @@ function pickBestPage(contexts, preferMode = null) {
     }
   }
   if (allPages.length === 0) return { allPages, selected: null };
+
+  if (preferMode === 'menu') {
+    const menuPage = allPages.find((p) => {
+      const u = p.url().toLowerCase();
+      return /\/menu(\/index|\?|$|#)/.test(u);
+    });
+    if (menuPage) return { allPages, selected: menuPage };
+  }
 
   if (preferMode === 'so') {
     const soPage = allPages.find((p) => {
@@ -318,6 +357,18 @@ async function navigateToStockOpnamePage(profile = 'outlet') {
   return evaluateSessionState(page);
 }
 
+async function navigateToMenuPage(profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  const page = getActivePage('menu', p);
+  const targetUrl = getMenuUrl(p);
+  await page.goto(targetUrl, {
+    waitUntil: 'domcontentloaded',
+    timeout: settings.pageTimeoutMs || 45000
+  });
+  await page.bringToFront().catch(() => {});
+  return evaluateSessionState(page);
+}
+
 async function disconnectBrowser(profile = 'outlet') {
   const p = normalizeProfile(profile);
   if (browserInstances[p]) {
@@ -385,8 +436,10 @@ module.exports = {
   launchChrome,
   navigateToReportPage,
   navigateToStockOpnamePage,
+  navigateToMenuPage,
   evaluateSessionState,
   getReportUrl,
   getStockOpnameUrl,
+  getMenuUrl,
   getCdpUrl
 };

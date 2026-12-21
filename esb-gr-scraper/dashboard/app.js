@@ -3,6 +3,64 @@ let activeActionCount = 0;
 let currentMode = 'po';
 let currentProfile = localStorage.getItem('esbActiveProfile') === 'central' ? 'central' : 'outlet';
 let knownSoBranchSignature = '';
+let lastMenuPreviewSignature = '';
+let lastUploadedMenuSummary = null;
+let lastMenuItemStatuses = {};
+let lastMenuStatusSignature = '';
+let activeRunningMenuName = '';
+let isMenuRunningNow = false;
+const selectedMenuTemplatesSet = new Set();
+const selectedMenuNamesSet = new Set();
+
+const ESB_MENU_TEMPLATES = [
+  { channel: 'DINE IN', name: 'DINE IN - CIAMSO BANDUNG' },
+  { channel: 'DINE IN', name: 'DINE IN - CIAMSO BANYUWANGI' },
+  { channel: 'DINE IN', name: 'DINE IN - CIAMSO JEMBER' },
+  { channel: 'DINE IN', name: 'DINE IN - CIAMSO MALANG' },
+  { channel: 'DINE IN', name: 'DINE IN - CIAMSO REST AREA' },
+  { channel: 'DINE IN', name: 'DINE IN - CIAMSO YOGYAKARTA' },
+  { channel: 'DINE IN', name: 'DINE IN - COFFEE & EATRY' },
+  { channel: 'DINE IN', name: 'DINE IN - HALAMAN 78' },
+  { channel: 'DINE IN', name: 'DINE IN - KAPULAGA HERITAGE' },
+  { channel: 'DINE IN', name: 'DINE IN - KEDAI CIAMSO' },
+  { channel: 'DINE IN', name: 'DINE IN - OTEWEKOPI' },
+  { channel: 'DINE IN', name: 'DINE IN - PASAR TERANG BY KEDAI CIAMSO' },
+  { channel: 'DINE IN', name: 'DINE IN CIAMSO JEMURSARI' },
+  { channel: 'DINE IN', name: 'DINE IN CIAMSO TA' },
+  { channel: 'DINE IN', name: 'DINE IN CIAMSO UNESA' },
+  { channel: 'DINE IN', name: 'DINE IN PASURUAN' },
+  { channel: 'ESB ORDER', name: 'ESB ORDER' },
+  { channel: 'GOFOOD', name: 'GOFOOD - COFFEE & EATRY' },
+  { channel: 'GOFOOD', name: 'GOFOOD - KEDAI CIAMSO' },
+  { channel: 'GOFOOD', name: 'GOFOOD - OTEWEKOPI' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - CIAMSO BANDUNG' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - CIAMSO BANYUWANGI' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - CIAMSO JEMBER' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - CIAMSO JOGJA' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - CIAMSO MALANG' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - CIAMSO PASURUAN' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - COFFEE & EATRY' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - HALAMAN 78' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - KEDAI CIAMSO' },
+  { channel: 'GRABFOOD', name: 'GRABFOOD - OTEWEKOPI' },
+  { channel: 'SHOPEEFOOD', name: 'SHOPEEFOOD - COFFEE & EATRY' },
+  { channel: 'SHOPEEFOOD', name: 'SHOPEEFOOD - KEDAI CIAMSO' },
+  { channel: 'SHOPEEFOOD', name: 'SHOPEEFOOD - OTEWEKOPI' },
+  { channel: 'TAKEAWAY', name: 'TAKEAWAY - COFFEE & EATRY' },
+  { channel: 'TAKEAWAY', name: 'TAKEAWAY - HALAMAN 78' },
+  { channel: 'TAKEAWAY', name: 'TAKEAWAY - KAPULAGA HERITAGE' },
+  { channel: 'TAKEAWAY', name: 'TAKEAWAY - OTEWEKOPI' },
+  { channel: 'TAKEAWAY', name: 'TAKEAWAY - PASAR TERANG BY KEDAI CIAMSO' },
+  { channel: 'TAKEAWAY', name: 'TAKEAWAY- KEDAI CIAMSO' }
+];
+
+function escHtml(str) {
+  return String(str === null || str === undefined ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function formatLocalYmd(dateObj) {
   const y = dateObj.getFullYear();
@@ -105,6 +163,7 @@ function switchProfile(profile) {
   currentProfile = profile === 'central' ? 'central' : 'outlet';
   localStorage.setItem('esbActiveProfile', currentProfile);
   knownSoBranchSignature = '';
+  lastMenuPreviewSignature = '';
 
   const btnOut = el('btnProfileOutlet');
   const btnCen = el('btnProfileCentral');
@@ -122,15 +181,19 @@ function switchProfile(profile) {
 }
 
 function switchMode(mode) {
-  currentMode = mode === 'so' ? 'so' : 'po';
+  currentMode = mode === 'so' ? 'so' : mode === 'menu' ? 'menu' : 'po';
   el('tabModePo').classList.toggle('active', currentMode === 'po');
   el('tabModeSo').classList.toggle('active', currentMode === 'so');
+  el('tabModeMenu').classList.toggle('active', currentMode === 'menu');
   el('panelModePo').classList.toggle('hidden', currentMode !== 'po');
   el('panelModeSo').classList.toggle('hidden', currentMode !== 'so');
+  el('panelModeMenu').classList.toggle('hidden', currentMode !== 'menu');
 
   el('activeTargetUrl').textContent =
     currentMode === 'so'
       ? 'https://erp.esb.co.id/stock-opname'
+      : currentMode === 'menu'
+      ? 'https://erp.esb.co.id/menu'
       : 'https://erp.esb.co.id/report/report-po-payment';
 }
 
@@ -205,15 +268,464 @@ function renderSavedSoRuns(runs = []) {
     .join('');
 }
 
+function getFailedMenuNames() {
+  if (!lastUploadedMenuSummary) return [];
+  return (lastUploadedMenuSummary.previewMenus || [])
+    .filter((m) => {
+      const meta = getMenuItemStatusMeta(m.menuName);
+      return meta && (meta.group === 'fail' || meta.group === 'skip');
+    })
+    .map((m) => m.menuName);
+}
+
+function updateRetryFailedButton() {
+  const btn = el('btnRetryFailedMenu');
+  if (!btn) return;
+  const failedList = getFailedMenuNames();
+  btn.textContent = `Inject Ulang Gagal (${failedList.length})`;
+  btn.disabled = isMenuRunningNow || failedList.length === 0;
+}
+function updateSelectedMenuItemBadge() {
+  const badge = el('menuSelectedItemCount');
+  if (!badge || !lastUploadedMenuSummary) return;
+  const total = (lastUploadedMenuSummary.previewMenus || []).length;
+  const count = selectedMenuNamesSet.size;
+  badge.textContent = `${count}/${total} item dipilih`;
+  badge.className = count > 0 ? 'badge badge-ok' : 'badge badge-warn';
+}
+
+function getMenuItemStatusMeta(menuName) {
+  const key = String(menuName || '').trim().toUpperCase();
+  if (isMenuRunningNow && activeRunningMenuName && activeRunningMenuName.toUpperCase() === key) {
+    return {
+      group: 'running',
+      badgeClass: 'status-pill-warn',
+      label: 'MEMPROSES...',
+      msg: 'Sedang mencari & mengupdate di ESB...',
+      msgClass: ''
+    };
+  }
+  const st = lastMenuItemStatuses[key];
+  if (!st) return null;
+  if (st.status === 'SAVED') {
+    return {
+      group: 'ok',
+      badgeClass: 'status-pill-ok',
+      label: `BERHASIL (${st.updatedCount || 0})`,
+      msg: st.message || 'Berhasil disimpan.',
+      msgClass: 'is-ok'
+    };
+  }
+  if (st.status === 'DRY_RUN_OK') {
+    return {
+      group: 'ok',
+      badgeClass: 'status-pill-info',
+      label: `SIMULASI OK (${st.updatedCount || 0})`,
+      msg: st.message || 'Simulasi cocok.',
+      msgClass: 'is-ok'
+    };
+  }
+  if (st.status === 'NOT_FOUND') {
+    return {
+      group: 'fail',
+      badgeClass: 'status-pill-err',
+      label: 'TIDAK KETEMU',
+      msg: st.message || 'Menu tidak ditemukan di ESB.',
+      msgClass: 'is-err'
+    };
+  }
+  if (st.status === 'VERIFY_FAILED') {
+    return {
+      group: 'fail',
+      badgeClass: 'status-pill-err',
+      label: 'VERIFIKASI GAGAL',
+      msg: st.message || 'Verifikasi harga gagal.',
+      msgClass: 'is-err'
+    };
+  }
+  if (st.status === 'SKIPPED') {
+    return {
+      group: 'skip',
+      badgeClass: 'status-pill-warn',
+      label: 'DILEWATI',
+      msg: st.message || 'Tidak ada template cocok.',
+      msgClass: ''
+    };
+  }
+  return {
+    group: 'fail',
+    badgeClass: 'status-pill-err',
+    label: 'GAGAL',
+    msg: st.message || 'Terjadi error.',
+    msgClass: 'is-err'
+  };
+}
+
+function renderMenuItemsListOnly() {
+  const listEl = el('menuPreviewListEl');
+  if (!listEl || !lastUploadedMenuSummary) return;
+  const q = (el('menuItemSearch')?.value || '').trim().toUpperCase();
+  const statusFilter = el('menuItemStatusFilter')?.value || 'ALL';
+
+  const menus = (lastUploadedMenuSummary.previewMenus || []).filter((m) => {
+    if (q && !String(m.menuName || '').toUpperCase().includes(q)) return false;
+    if (statusFilter !== 'ALL') {
+      const meta = getMenuItemStatusMeta(m.menuName);
+      if (statusFilter === 'OK' && (!meta || meta.group !== 'ok')) return false;
+      if (statusFilter === 'FAIL' && (!meta || (meta.group !== 'fail' && meta.group !== 'skip'))) return false;
+      if (statusFilter === 'PENDING' && meta) return false;
+    }
+    return true;
+  });
+
+  if (menus.length === 0) {
+    listEl.innerHTML = '<li style="justify-content:center;color:var(--muted);">Tidak ada menu yang cocok dengan filter.</li>';
+    updateSelectedMenuItemBadge();
+    return;
+  }
+
+  listEl.innerHTML = menus
+    .map((m) => {
+      const checked = selectedMenuNamesSet.has(m.menuName);
+      const samples = (m.sampleTargets || [])
+        .map((s) => `${escHtml(s.channel)}: Rp ${Number(s.price).toLocaleString('id-ID')}`)
+        .join(' &bull; ');
+      const meta = getMenuItemStatusMeta(m.menuName);
+      const badgeHtml = meta
+        ? `<span class="status-pill ${meta.badgeClass}">${escHtml(meta.label)}</span>`
+        : '';
+      const msgHtml = meta && meta.msg
+        ? `<span class="menu-item-status-msg ${meta.msgClass}">${escHtml(meta.msg)}</span>`
+        : '';
+      const isFailedItem = meta && (meta.group === 'fail' || meta.group === 'skip');
+      return `
+        <li>
+          <label class="menu-item-check">
+            <input type="checkbox" class="chk-menu-item" value="${escHtml(m.menuName)}" ${checked ? 'checked' : ''} />
+            <span class="menu-item-info">
+              <span class="menu-item-title-row">
+                <strong>${escHtml(m.menuName)}</strong>
+                ${badgeHtml}
+              </span>
+              <span class="menu-item-prices">${samples}</span>
+              ${msgHtml}
+            </span>
+          </label>
+          <button type="button" class="btn ${isFailedItem ? 'btn-warn' : 'btn-secondary'} btn-inject-one" data-menu-name="${escHtml(m.menuName)}" ${isMenuRunningNow ? 'disabled' : ''}>
+            ${isFailedItem ? 'Inject Ulang' : 'Inject 1 Item'}
+          </button>
+        </li>
+      `;
+    })
+    .join('');
+
+  listEl.querySelectorAll('.chk-menu-item').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      if (chk.checked) selectedMenuNamesSet.add(chk.value);
+      else selectedMenuNamesSet.delete(chk.value);
+      updateSelectedMenuItemBadge();
+    });
+  });
+
+  listEl.querySelectorAll('.btn-inject-one').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const menuName = btn.getAttribute('data-menu-name');
+      if (menuName) triggerMenuPriceInjection([menuName], btn);
+    });
+  });
+
+  updateSelectedMenuItemBadge();
+  updateRetryFailedButton();
+}
+
+function renderMenuUploadPreview(summary) {
+  const sig = summary ? `${summary.fileName}|${summary.uploadedAt}|${summary.totalEntries}` : 'EMPTY';
+  if (sig === lastMenuPreviewSignature) return;
+  lastMenuPreviewSignature = sig;
+  lastUploadedMenuSummary = summary || null;
+  selectedMenuNamesSet.clear();
+
+  const box = el('menuPreviewBox');
+  if (!summary) {
+    box.innerHTML =
+      '<div class="empty-runs">Belum ada file JSON diupload. Upload JSON untuk melihat daftar menu &amp; tombol Inject per item.</div>';
+    return;
+  }
+
+  // Default: semua item dicentang untuk batch, user bisa uncheck / pilih sebagian / klik Inject 1 Item
+  (summary.previewMenus || []).forEach((m) => selectedMenuNamesSet.add(m.menuName));
+
+  const warnHtml =
+    summary.parseWarnings && summary.parseWarnings.length > 0
+      ? `<div class="menu-preview-warn">Peringatan parse (${summary.parseWarnings.length}): ${escHtml(summary.parseWarnings.slice(0, 3).join(' | '))}</div>`
+      : '';
+
+  box.innerHTML = `
+    <div class="menu-preview-header">
+      <span>File: ${escHtml(summary.fileName)}</span>
+      <span id="menuSelectedItemCount" class="badge badge-ok">${summary.totalMenus}/${summary.totalMenus} item dipilih</span>
+    </div>
+    <div class="menu-preview-toolbar">
+      <input type="text" id="menuItemSearch" placeholder="Cari item menu (misal: Markisa, Soda, CRJ)..." />
+      <select id="menuItemStatusFilter" title="Filter status hasil inject">
+        <option value="ALL">Semua Status</option>
+        <option value="OK">Berhasil / Simulasi OK</option>
+        <option value="FAIL">Gagal / Tidak Ketemu / Dilewati</option>
+        <option value="PENDING">Belum Diproses</option>
+      </select>
+      <button type="button" id="btnSelectAllMenuItems" class="btn btn-outline btn-sm">Pilih Semua</button>
+      <button type="button" id="btnClearMenuItems" class="btn btn-outline btn-sm">Reset</button>
+    </div>
+    <ul id="menuPreviewListEl" class="menu-preview-list"></ul>
+    ${warnHtml}
+  `;
+
+  el('menuItemSearch').addEventListener('input', renderMenuItemsListOnly);
+  el('menuItemStatusFilter').addEventListener('change', renderMenuItemsListOnly);
+  el('btnSelectAllMenuItems').addEventListener('click', () => {
+    const q = (el('menuItemSearch')?.value || '').trim().toUpperCase();
+    (lastUploadedMenuSummary?.previewMenus || []).forEach((m) => {
+      if (!q || String(m.menuName || '').toUpperCase().includes(q)) {
+        selectedMenuNamesSet.add(m.menuName);
+      }
+    });
+    renderMenuItemsListOnly();
+  });
+  el('btnClearMenuItems').addEventListener('click', () => {
+    selectedMenuNamesSet.clear();
+    renderMenuItemsListOnly();
+  });
+
+  renderMenuItemsListOnly();
+}
+
+async function triggerMenuPriceInjection(menuNamesArray, triggerBtn) {
+  const selectedChannels = getSelectedMenuChannels();
+  if (selectedChannels.length === 0) {
+    alert('Pilih minimal 1 mode channel (GRABFOOD, SHOPEEFOOD, TAKEAWAY, DINE IN, dll).');
+    return;
+  }
+  const selectedTemplates = getSelectedMenuTemplates();
+  if (selectedTemplates.length === 0) {
+    alert('WAJIB centang minimal 1 Branch / Menu Template spesifik di daftar branch sebelum inject!');
+    return;
+  }
+  if (!menuNamesArray || menuNamesArray.length === 0) {
+    alert('Pilih minimal 1 item menu pada daftar JSON di atas!');
+    return;
+  }
+
+  const dryRun = el('chkMenuDryRun').checked;
+  const setActiveOnUpdate = el('chkMenuSetActive').checked;
+
+  if (!dryRun) {
+    const itemLabel =
+      menuNamesArray.length === 1
+        ? `1 Item: ${menuNamesArray[0]}`
+        : `${menuNamesArray.length} Item Menu terpilih`;
+    const ok = confirm(
+      `Jalankan UPDATE MENU PRICE ke ESB (${currentProfile.toUpperCase()})?\n\nTarget Menu: ${itemLabel}\nChannel: ${selectedChannels.join(', ')}\nBranch Terpilih (${selectedTemplates.length}):\n- ${selectedTemplates.join('\n- ')}\n\nBackup harga SEBELUM update otomatis ditulis ke disk sebelum setiap Save.`
+    );
+    if (!ok) return;
+  }
+
+  const runAction = async () => {
+    try {
+      await callApi('/api/menu-price/start', 'POST', {
+        selectedChannels,
+        selectedTemplates,
+        selectedMenuNames: menuNamesArray,
+        setActiveOnUpdate,
+        dryRun
+      });
+      await refreshState();
+    } catch (err) {
+      alert(err.message);
+      await refreshState();
+    }
+  };
+
+  if (triggerBtn) {
+    await withButtonLoading(triggerBtn, 'Memulai...', runAction);
+  } else {
+    await runAction();
+  }
+}
+
+function renderSavedMenuRuns(runs = []) {
+  const box = el('menuRunsList');
+  if (!runs || runs.length === 0) {
+    box.innerHTML = '<div class="empty-runs">Belum ada riwayat Update Menu Price.</div>';
+    return;
+  }
+
+  box.innerHTML = runs
+    .map((r) => {
+      const timeStr = new Date(r.createdAt).toLocaleString('id-ID');
+      const modeTag = r.dryRun
+        ? '<span class="badge badge-warn">DRY RUN</span>'
+        : r.stoppedByUser
+        ? '<span class="badge badge-warn">STOPPED</span>'
+        : '<span class="badge badge-ok">SAVED</span>';
+      const channelsStr = (r.selectedChannels || []).join(', ') || '-';
+      const tplList = r.selectedTemplates || [];
+      const tplStr = tplList.length > 0 ? tplList.slice(0, 2).join(', ') + (tplList.length > 2 ? ` (+${tplList.length - 2})` : '') : '-';
+      const failTotal = (r.failedMenus || 0) + (r.notFoundMenus || 0);
+      return `
+        <div class="run-card">
+          <div class="run-info">
+            <span class="run-title">
+              ${modeTag} [${escHtml(String(r.profile || 'outlet').toUpperCase())}] ${escHtml(r.sourceFileName || r.runId)}
+            </span>
+            <span class="run-meta">
+              Branch: <strong>${escHtml(tplStr)}</strong> (${escHtml(channelsStr)}) &bull;
+              ${r.savedMenus || 0}/${r.totalMenus || 0} Menu (${r.totalTemplatesUpdated || 0} template)
+              ${failTotal > 0 ? `&bull; <span class="text-danger">${failTotal} gagal/tidak ketemu</span>` : ''}
+              &bull; ${timeStr}
+            </span>
+          </div>
+          <div class="run-actions">
+            <a class="btn btn-primary btn-sm" href="/api/menu-price/download/json?runId=${encodeURIComponent(r.runId)}">
+              &#8681; Backup JSON
+            </a>
+            <a class="btn btn-secondary btn-sm" href="/api/menu-price/download/csv?runId=${encodeURIComponent(r.runId)}">
+              &#8681; Audit CSV
+            </a>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function getSelectedMenuChannels() {
+  return Array.from(document.querySelectorAll('.chk-menu-channel:checked')).map((c) => c.value);
+}
+
+function getVisibleMenuTemplates() {
+  const activeChannels = new Set(getSelectedMenuChannels());
+  const q = (el('menuBranchSearch')?.value || '').trim().toUpperCase();
+  return ESB_MENU_TEMPLATES.filter((t) => {
+    if (!activeChannels.has(t.channel)) return false;
+    if (q && !t.name.toUpperCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function updateSelectedBranchBadge() {
+  const activeChannels = new Set(getSelectedMenuChannels());
+  // Pastikan hanya menghitung template yg channel-nya masih aktif
+  const validSelected = ESB_MENU_TEMPLATES.filter(
+    (t) => activeChannels.has(t.channel) && selectedMenuTemplatesSet.has(t.name)
+  );
+  const badge = el('menuSelectedBranchCount');
+  if (!badge) return;
+  badge.textContent = `${validSelected.length} dipilih`;
+  badge.className = validSelected.length > 0 ? 'badge badge-ok' : 'badge badge-warn';
+}
+
+function renderMenuTemplatePicker() {
+  const container = el('menuTemplateList');
+  if (!container) return;
+  const visible = getVisibleMenuTemplates();
+
+  if (visible.length === 0) {
+    container.innerHTML =
+      '<div class="empty-runs" style="grid-column:1/-1;">Pilih minimal 1 Channel di atas atau ubah kata kunci pencarian.</div>';
+    updateSelectedBranchBadge();
+    return;
+  }
+
+  container.innerHTML = visible
+    .map((t) => {
+      const checked = selectedMenuTemplatesSet.has(t.name);
+      return `
+        <label class="branch-item ${checked ? 'checked' : ''}">
+          <input type="checkbox" class="chk-menu-template" value="${escHtml(t.name)}" ${checked ? 'checked' : ''} />
+          <span>${escHtml(t.name)}</span>
+        </label>
+      `;
+    })
+    .join('');
+
+  container.querySelectorAll('.chk-menu-template').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      if (chk.checked) {
+        selectedMenuTemplatesSet.add(chk.value);
+      } else {
+        selectedMenuTemplatesSet.delete(chk.value);
+      }
+      chk.closest('label.branch-item')?.classList.toggle('checked', chk.checked);
+      updateSelectedBranchBadge();
+    });
+  });
+
+  updateSelectedBranchBadge();
+}
+
+function getSelectedMenuTemplates() {
+  const activeChannels = new Set(getSelectedMenuChannels());
+  return ESB_MENU_TEMPLATES.filter(
+    (t) => activeChannels.has(t.channel) && selectedMenuTemplatesSet.has(t.name)
+  ).map((t) => t.name);
+}
+
+function downloadSampleMenuJson() {
+  const sample = [
+    {
+      nama_menu: 'Markisa Ais',
+      nama_menu_system: 'Markisa Ais',
+      harga_offline: 19800,
+      harga_grab: 34100,
+      nett_diterima: 21142
+    },
+    {
+      nama_menu: 'Es Soda Gembira',
+      nama_menu_system: 'Soda Gembira',
+      harga_offline: 19800,
+      harga_grab: 34100,
+      nett_diterima: 21142
+    }
+  ];
+  const blob = new Blob([JSON.stringify(sample, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'contoh-update-menu-price.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 function renderState(data) {
-  const { browser, endpoint, latestLocalExcel, runtime, soRuntime, soSavedRuns } = data;
+  const {
+    browser,
+    endpoint,
+    latestLocalExcel,
+    runtime,
+    soRuntime,
+    soSavedRuns,
+    menuRuntime,
+    menuSavedRuns
+  } = data;
 
   // Shared Browser CDP Status (menyesuaikan mode aktif)
   const cdpBadge = el('cdpBadge');
   if (browser.connected) {
     const tab = browser.activeTab;
-    const isModeReady = currentMode === 'so' ? tab?.soSessionReady : tab?.sessionReady;
-    const modeReason = currentMode === 'so' ? tab?.soReason : tab?.reason;
+    const isModeReady =
+      currentMode === 'so'
+        ? tab?.soSessionReady
+        : currentMode === 'menu'
+        ? tab?.menuSessionReady
+        : tab?.sessionReady;
+    const modeReason =
+      currentMode === 'so'
+        ? tab?.soReason
+        : currentMode === 'menu'
+        ? tab?.menuReason
+        : tab?.reason;
 
     if (isModeReady) {
       cdpBadge.textContent = 'Ready (Login + Page OK)';
@@ -331,9 +843,64 @@ function renderState(data) {
 
   renderSavedSoRuns(soSavedRuns || []);
 
+  // ==================== RENDER MODE 3: UPDATE MENU PRICE ====================
+  if (menuRuntime) {
+    const runningChanged = isMenuRunningNow !== Boolean(menuRuntime.isRunning);
+    isMenuRunningNow = Boolean(menuRuntime.isRunning);
+    activeRunningMenuName = menuRuntime.currentMenuName || '';
+    lastMenuItemStatuses = menuRuntime.itemStatuses || {};
+
+    renderMenuUploadPreview(menuRuntime.uploadedSummary);
+
+    const statusSig = `${isMenuRunningNow}|${activeRunningMenuName}|${JSON.stringify(lastMenuItemStatuses)}`;
+    if (runningChanged || statusSig !== lastMenuStatusSignature) {
+      lastMenuStatusSignature = statusSig;
+      renderMenuItemsListOnly();
+    }
+    updateRetryFailedButton();
+
+    const mPct = Number(menuRuntime.percent || 0);
+    el('menuMessage').textContent = menuRuntime.message || 'Siap';
+    el('menuPercent').textContent = `${mPct}%`;
+    el('menuProgressBarFill').style.width = `${mPct}%`;
+    el('menuProgressBarFill').classList.toggle('running', Boolean(menuRuntime.isRunning));
+
+    el('menuStatTotal').textContent = menuRuntime.totalMenus ?? 0;
+    el('menuStatProcessed').textContent = menuRuntime.processedMenus ?? 0;
+    el('menuStatCurrent').textContent = menuRuntime.currentMenuName || '-';
+    el('menuStatFailed').textContent = menuRuntime.failedCount ?? 0;
+
+    const mStartBtn = el('btnStartMenuPrice');
+    if (menuRuntime.isRunning) {
+      mStartBtn.disabled = true;
+      mStartBtn.innerHTML = `<span class="spinner"></span><span>Memproses (${menuRuntime.processedMenus}/${menuRuntime.totalMenus || '?'})...</span>`;
+    } else if (activeActionCount === 0) {
+      mStartBtn.disabled = false;
+      mStartBtn.textContent = 'Mulai Update Menu Price';
+    }
+    el('btnStopMenuPrice').disabled = !menuRuntime.isRunning;
+
+    const mBadge = el('menuStageBadge');
+    mBadge.textContent = menuRuntime.isRunning
+      ? menuRuntime.stage
+      : menuRuntime.stage === 'error'
+      ? 'Error'
+      : 'Idle';
+    mBadge.className = menuRuntime.isRunning
+      ? 'badge badge-warn'
+      : menuRuntime.stage === 'error'
+      ? 'badge badge-err'
+      : 'badge badge-neutral';
+  }
+
+  renderSavedMenuRuns(menuSavedRuns || []);
+
   el('topLoadingBar').classList.toggle(
     'hidden',
-    activeActionCount === 0 && !runtime.isRunning && !(soRuntime && soRuntime.isRunning)
+    activeActionCount === 0 &&
+      !runtime.isRunning &&
+      !(soRuntime && soRuntime.isRunning) &&
+      !(menuRuntime && menuRuntime.isRunning)
   );
 
   // Logs
@@ -378,6 +945,10 @@ function bindActions() {
   });
   el('tabModeSo').addEventListener('click', () => {
     switchMode('so');
+    refreshState();
+  });
+  el('tabModeMenu').addEventListener('click', () => {
+    switchMode('menu');
     refreshState();
   });
 
@@ -425,6 +996,18 @@ function bindActions() {
       try {
         switchMode('so');
         await callApi('/api/so/goto-page', 'POST');
+        await refreshState();
+      } catch (err) {
+        alert(err.message);
+      }
+    })
+  );
+
+  el('btnGotoMenu').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Membuka Page Menu...', async () => {
+      try {
+        switchMode('menu');
+        await callApi('/api/menu-price/goto-page', 'POST');
         await refreshState();
       } catch (err) {
         alert(err.message);
@@ -532,6 +1115,64 @@ function bindActions() {
   el('btnStopSo').addEventListener('click', (e) =>
     withButtonLoading(e.currentTarget, 'Menghentikan...', async () => {
       await callApi('/api/so/stop', 'POST').catch(() => {});
+      await refreshState();
+    })
+  );
+
+  // Mode 3: Update Menu Price Buttons
+  el('btnDownloadSampleMenuJson').addEventListener('click', downloadSampleMenuJson);
+
+  document.querySelectorAll('.chk-menu-channel').forEach((chk) => {
+    chk.addEventListener('change', renderMenuTemplatePicker);
+  });
+  el('menuBranchSearch').addEventListener('input', renderMenuTemplatePicker);
+  el('btnSelectAllVisibleBranches').addEventListener('click', () => {
+    getVisibleMenuTemplates().forEach((t) => selectedMenuTemplatesSet.add(t.name));
+    renderMenuTemplatePicker();
+  });
+  el('btnClearBranches').addEventListener('click', () => {
+    selectedMenuTemplatesSet.clear();
+    renderMenuTemplatePicker();
+  });
+
+  el('menuJsonFile').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setTopLoading(true);
+    try {
+      const text = await file.text();
+      const res = await callApi('/api/menu-price/upload', 'POST', {
+        fileName: file.name,
+        jsonContent: text
+      });
+      lastMenuPreviewSignature = '';
+      renderMenuUploadPreview(res.summary);
+      await refreshState();
+    } catch (err) {
+      alert(`Gagal upload JSON: ${err.message}`);
+      e.target.value = '';
+    } finally {
+      setTopLoading(false);
+    }
+  });
+
+  el('btnStartMenuPrice').addEventListener('click', (e) => {
+    const selectedItems = Array.from(selectedMenuNamesSet);
+    triggerMenuPriceInjection(selectedItems, e.currentTarget);
+  });
+
+  el('btnRetryFailedMenu').addEventListener('click', (e) => {
+    const failedItems = getFailedMenuNames();
+    if (failedItems.length === 0) {
+      alert('Tidak ada item gagal / tidak ketemu untuk di-inject ulang.');
+      return;
+    }
+    triggerMenuPriceInjection(failedItems, e.currentTarget);
+  });
+
+  el('btnStopMenuPrice').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Menghentikan...', async () => {
+      await callApi('/api/menu-price/stop', 'POST').catch(() => {});
       await refreshState();
     })
   );
@@ -674,6 +1315,7 @@ async function loadAuthStatus() {
 switchProfile(currentProfile);
 initSoMonthYearSelectors();
 initDefaultManualDates();
+renderMenuTemplatePicker();
 bindActions();
 refreshState();
 loadAuthStatus();

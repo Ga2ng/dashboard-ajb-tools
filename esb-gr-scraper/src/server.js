@@ -12,13 +12,20 @@ const {
   getActivePage,
   launchChrome,
   navigateToReportPage,
-  navigateToStockOpnamePage
+  navigateToStockOpnamePage,
+  navigateToMenuPage
 } = require('./browser/connect');
 const { inspectCurrentPage, scrapeGoodsReceipts } = require('./scraper/gr-scraper');
 const {
   scanBranchesOnStockOpnamePage,
   runStockOpnameBatchScraper
 } = require('./scraper/so-scraper');
+const {
+  MENU_LOGS_DIR,
+  normalizeUploadedPriceJson,
+  runMenuPriceUpdater,
+  listSavedMenuPriceRuns
+} = require('./scraper/menu-price-updater');
 const {
   getEndpointConfig,
   pingEndpoint,
@@ -78,6 +85,27 @@ function createSoRuntimeState(profile) {
   };
 }
 
+function createMenuRuntimeState(profile) {
+  return {
+    profile,
+    isRunning: false,
+    stopRequested: false,
+    stage: 'idle',
+    percent: 0,
+    totalMenus: 0,
+    processedMenus: 0,
+    failedCount: 0,
+    currentMenuName: '',
+    message: 'Siap upload JSON & update harga menu ESB',
+    sourceFileName: '',
+    uploadedSummary: null,
+    uploadedGroupedMenus: [],
+    itemStatuses: {},
+    lastManifest: null,
+    error: null
+  };
+}
+
 // State Mode 1: Purchase Flow per Profil (OUTLET vs CENTRAL terpisah penuh)
 const runtimeStates = {
   outlet: createRuntimeState('outlet'),
@@ -88,6 +116,12 @@ const runtimeStates = {
 const soRuntimeStates = {
   outlet: createSoRuntimeState('outlet'),
   central: createSoRuntimeState('central')
+};
+
+// State Mode 3: Update Menu Price per Profil (OUTLET vs CENTRAL terpisah penuh)
+const menuRuntimeStates = {
+  outlet: createMenuRuntimeState('outlet'),
+  central: createMenuRuntimeState('central')
 };
 
 function addLog(profile, level, message, meta = null) {
@@ -158,10 +192,11 @@ function serveStaticFile(reqPath, res) {
   fs.createReadStream(resolved).pipe(res);
 }
 
-function serveDownloadFile(res, filePath, downloadName, contentType) {
+function serveDownloadFile(res, filePath, downloadName, contentType, allowedDir = SO_EXPORTS_DIR) {
   const resolved = path.resolve(filePath);
-  if (!resolved.startsWith(SO_EXPORTS_DIR) || !fs.existsSync(resolved)) {
-    return sendJson(res, 404, { ok: false, error: 'File hasil export tidak ditemukan.' });
+  const allowedResolved = path.resolve(allowedDir);
+  if (!resolved.startsWith(allowedResolved) || !fs.existsSync(resolved)) {
+    return sendJson(res, 404, { ok: false, error: 'File hasil export/log tidak ditemukan.' });
   }
   const stat = fs.statSync(resolved);
   res.writeHead(200, {
@@ -184,11 +219,15 @@ async function handleApi(req, res) {
       const profile = activeProfile;
       const runtimeState = runtimeStates[profile];
       const soRuntimeState = soRuntimeStates[profile];
+      const menuState = menuRuntimeStates[profile];
       const browser = await getBrowserStatus(profile);
       const endpoint = getEndpointConfig(profile);
       const latestLocalExcel = findLatestLocalPurchaseFlowExcel(profile);
       const savedSoRuns = listSavedSoRuns(SO_EXPORTS_DIR);
+      const savedMenuRuns = listSavedMenuPriceRuns();
       runtimeState.lastSync.endpointConfigured = endpoint.configured;
+
+      const { uploadedGroupedMenus: _omitGrouped, ...menuRuntimePublic } = menuState;
 
       return sendJson(res, 200, {
         ok: true,
@@ -208,7 +247,9 @@ async function handleApi(req, res) {
           : null,
         runtime: runtimeState,
         soRuntime: soRuntimeState,
-        soSavedRuns: savedSoRuns
+        soSavedRuns: savedSoRuns,
+        menuRuntime: menuRuntimePublic,
+        menuSavedRuns: savedMenuRuns
       });
     }
 
@@ -217,7 +258,7 @@ async function handleApi(req, res) {
       const body = await readJsonBody(req).catch(() => ({}));
       const profile = normalizeProfile(body.profile || queryProfile);
       activeProfile = profile;
-      const mode = body.mode === 'so' ? 'so' : 'po';
+      const mode = body.mode === 'so' ? 'so' : body.mode === 'menu' ? 'menu' : 'po';
       const info = launchChrome(mode, profile);
       addLog(
         profile,
@@ -384,8 +425,9 @@ async function handleApi(req, res) {
       activeProfile = profile;
       const runtimeState = runtimeStates[profile];
       const soRuntimeState = soRuntimeStates[profile];
+      const menuRuntimeState = menuRuntimeStates[profile];
 
-      if (runtimeState.isRunning || soRuntimeState.isRunning) {
+      if (runtimeState.isRunning || soRuntimeState.isRunning || menuRuntimeState.isRunning) {
         return sendJson(res, 409, {
           ok: false,
           error: `Ada proses automation lain yang sedang berjalan di Chrome ${profile.toUpperCase()}.`
@@ -584,8 +626,9 @@ async function handleApi(req, res) {
       activeProfile = profile;
       const runtimeState = runtimeStates[profile];
       const soRuntimeState = soRuntimeStates[profile];
+      const menuRuntimeState = menuRuntimeStates[profile];
 
-      if (soRuntimeState.isRunning || runtimeState.isRunning) {
+      if (soRuntimeState.isRunning || runtimeState.isRunning || menuRuntimeState.isRunning) {
         return sendJson(res, 409, {
           ok: false,
           error: `Ada proses automation lain yang sedang berjalan di Chrome ${profile.toUpperCase()}.`
@@ -685,6 +728,269 @@ async function handleApi(req, res) {
         target.jsonPath,
         target.jsonFileName,
         'application/json; charset=utf-8'
+      );
+    }
+
+    // ==================== MODE 3: UPDATE MENU PRICE ROUTES ====================
+    if (req.method === 'POST' && urlPath === '/api/menu-price/goto-page') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const session = await navigateToMenuPage(profile);
+      addLog(
+        profile,
+        session.menuSessionReady ? 'success' : 'warn',
+        `[MENU] Navigasi ESB Menu: ${session.menuReason}`
+      );
+      return sendJson(res, 200, { ok: true, session });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/menu-price/upload') {
+      const body = await readJsonBody(req);
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const menuState = menuRuntimeStates[profile];
+
+      if (menuState.isRunning) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: 'Tidak dapat mengganti file JSON saat proses Update Menu Price sedang berjalan.'
+        });
+      }
+
+      const fileName = String(body.fileName || 'menu-prices.json').trim() || 'menu-prices.json';
+      let rawJson = body.jsonContent;
+      if (typeof rawJson === 'string') {
+        try {
+          rawJson = JSON.parse(rawJson);
+        } catch (parseErr) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: `File JSON tidak valid: ${parseErr.message}`
+          });
+        }
+      }
+
+      const normalized = normalizeUploadedPriceJson(rawJson);
+      menuState.sourceFileName = fileName;
+      menuState.uploadedGroupedMenus = normalized.groupedMenus;
+      menuState.itemStatuses = {};
+      menuState.uploadedSummary = {
+        fileName,
+        uploadedAt: new Date().toISOString(),
+        totalMenus: normalized.totalMenus,
+        totalEntries: normalized.totalEntries,
+        parseWarnings: normalized.parseWarnings,
+        previewMenus: normalized.groupedMenus.map((g) => ({
+          menuName: g.menuName,
+          entryCount: g.entries.length,
+          sampleTargets: g.entries.slice(0, 4).map((e) => ({
+            template: e.menuTemplateName || e.outlet || 'ALL',
+            channel: e.channel || '(sesuai filter)',
+            price: e.price
+          }))
+        }))
+      };
+      menuState.totalMenus = normalized.totalMenus;
+      menuState.processedMenus = 0;
+      menuState.failedCount = 0;
+      menuState.currentMenuName = '';
+      menuState.percent = 0;
+      menuState.stage = 'idle';
+      menuState.error = null;
+      menuState.message = `File "${fileName}" siap: ${normalized.totalMenus} menu (${normalized.totalEntries} target harga).`;
+
+      addLog(
+        profile,
+        'info',
+        `[MENU] JSON diupload (${fileName}): ${normalized.totalMenus} menu, ${normalized.totalEntries} baris harga.`
+      );
+      return sendJson(res, 200, { ok: true, summary: menuState.uploadedSummary });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/menu-price/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const menuState = menuRuntimeStates[profile];
+      if (menuState.isRunning) {
+        menuState.stopRequested = true;
+        menuState.message = 'Menghentikan proses Update Menu Price setelah menu aktif selesai...';
+        addLog(profile, 'warn', '[MENU] Permintaan Stop diterima.');
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/menu-price/start') {
+      const body = await readJsonBody(req);
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const runtimeState = runtimeStates[profile];
+      const soRuntimeState = soRuntimeStates[profile];
+      const menuState = menuRuntimeStates[profile];
+
+      if (menuState.isRunning || runtimeState.isRunning || soRuntimeState.isRunning) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: `Ada proses automation lain yang sedang berjalan di Chrome ${profile.toUpperCase()}.`
+        });
+      }
+
+      if (!menuState.uploadedGroupedMenus || menuState.uploadedGroupedMenus.length === 0) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'Upload file JSON daftar harga menu terlebih dahulu sebelum memulai.'
+        });
+      }
+
+      const selectedChannels = Array.isArray(body.selectedChannels) ? body.selectedChannels : [];
+      if (selectedChannels.length === 0) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'Pilih minimal 1 mode channel (misal GRABFOOD, SHOPEEFOOD, TAKEAWAY, atau DINE IN).'
+        });
+      }
+
+      const selectedTemplates = Array.isArray(body.selectedTemplates)
+        ? body.selectedTemplates.map((t) => String(t || '').trim()).filter(Boolean)
+        : [];
+      if (selectedTemplates.length === 0) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'WAJIB centang minimal 1 Branch / Menu Template spesifik sebelum inject harga!'
+        });
+      }
+
+      const setActiveOnUpdate = body.setActiveOnUpdate !== false;
+      const dryRun = Boolean(body.dryRun);
+      const selectedMenuNames = Array.isArray(body.selectedMenuNames)
+        ? body.selectedMenuNames.map((n) => String(n || '').trim().toUpperCase()).filter(Boolean)
+        : [];
+
+      let targetGroupedMenus = menuState.uploadedGroupedMenus;
+      if (selectedMenuNames.length > 0) {
+        const nameSet = new Set(selectedMenuNames);
+        targetGroupedMenus = menuState.uploadedGroupedMenus.filter((g) =>
+          nameSet.has(String(g.menuName || '').trim().toUpperCase())
+        );
+        if (targetGroupedMenus.length === 0) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'Item menu yang dipilih tidak ditemukan pada file JSON yang diupload.'
+          });
+        }
+      }
+
+      const page = getActivePage('menu', profile);
+
+      menuState.isRunning = true;
+      menuState.stopRequested = false;
+      menuState.stage = 'starting';
+      menuState.percent = 2;
+      menuState.totalMenus = targetGroupedMenus.length;
+      menuState.processedMenus = 0;
+      menuState.failedCount = 0;
+      menuState.currentMenuName = '';
+      menuState.error = null;
+      menuState.message = dryRun
+        ? `Memulai SIMULASI (Dry Run) ${targetGroupedMenus.length} menu...`
+        : `Memulai Update ${targetGroupedMenus.length} menu ke ESB...`;
+
+      addLog(
+        profile,
+        'info',
+        `[MENU] Mulai ${dryRun ? '[DRY RUN] ' : ''}Update Menu Price (${targetGroupedMenus.length}/${menuState.uploadedGroupedMenus.length} menu) | Channel: ${selectedChannels.join(', ')} | Branch (${selectedTemplates.length}): ${selectedTemplates.join(', ')}`
+      );
+
+      (async () => {
+        try {
+          const { runData, manifest } = await runMenuPriceUpdater(page, {
+            groupedMenus: targetGroupedMenus,
+            selectedChannels,
+            selectedTemplates,
+            setActiveOnUpdate,
+            dryRun,
+            sourceFileName: menuState.sourceFileName || 'upload.json',
+            profile,
+            shouldStop: () => menuState.stopRequested,
+            onProgress: (p) => {
+              if (p.stage) menuState.stage = p.stage;
+              if (typeof p.percent === 'number') menuState.percent = p.percent;
+              if (typeof p.totalMenus === 'number') menuState.totalMenus = p.totalMenus;
+              if (typeof p.processedMenus === 'number') menuState.processedMenus = p.processedMenus;
+              if (p.currentMenuName !== undefined) menuState.currentMenuName = p.currentMenuName;
+              if (p.message) menuState.message = p.message;
+              if (p.lastItemResult && p.lastItemResult.menuName) {
+                const key = String(p.lastItemResult.menuName).trim().toUpperCase();
+                menuState.itemStatuses[key] = {
+                  ...p.lastItemResult,
+                  updatedAt: new Date().toISOString()
+                };
+              }
+            }
+          });
+
+          menuState.lastManifest = manifest;
+          menuState.processedMenus = runData.summary.processedMenus;
+          menuState.failedCount =
+            (runData.summary.failedMenus || 0) + (runData.summary.notFoundMenus || 0);
+          menuState.percent = runData.stoppedByUser
+            ? Math.round((runData.summary.processedMenus / Math.max(1, runData.summary.totalMenus)) * 100)
+            : 100;
+          menuState.stage = 'idle';
+          menuState.message = runData.stoppedByUser
+            ? `Dihentikan oleh user (${runData.summary.processedMenus}/${runData.summary.totalMenus} menu). Backup log tersimpan (${manifest.runId}).`
+            : `${dryRun ? '[DRY RUN] ' : ''}Selesai! ${runData.summary.savedMenus}/${runData.summary.totalMenus} menu (${runData.summary.totalTemplatesUpdated} template). Backup log tersimpan (${manifest.runId}).`;
+
+          addLog(
+            profile,
+            runData.stoppedByUser || menuState.failedCount > 0 ? 'warn' : 'success',
+            `[MENU] ${dryRun ? '[DRY RUN] ' : ''}${runData.stoppedByUser ? 'Dihentikan' : 'Selesai'} (${manifest.runId}): Saved=${runData.summary.savedMenus}, Template=${runData.summary.totalTemplatesUpdated}, Gagal=${runData.summary.failedMenus}, NotFound=${runData.summary.notFoundMenus}. Backup tersimpan.`
+          );
+        } catch (err) {
+          menuState.stage = 'error';
+          menuState.percent = 0;
+          menuState.error = err.message;
+          menuState.message = `Gagal: ${err.message}`;
+          addLog(profile, 'error', `[MENU] ${err.message}`);
+        } finally {
+          menuState.isRunning = false;
+          menuState.stopRequested = false;
+        }
+      })();
+
+      return sendJson(res, 202, { ok: true, message: 'Proses Update Menu Price dimulai' });
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/menu-price/download/json') {
+      const runId = parsedUrl.searchParams.get('runId') || '';
+      const runs = listSavedMenuPriceRuns();
+      const target = runId ? runs.find((r) => r.runId === runId) : runs[0];
+      if (!target) {
+        return sendJson(res, 404, { ok: false, error: 'Belum ada backup log JSON Update Menu Price.' });
+      }
+      return serveDownloadFile(
+        res,
+        target.jsonPath,
+        target.jsonFileName,
+        'application/json; charset=utf-8',
+        MENU_LOGS_DIR
+      );
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/menu-price/download/csv') {
+      const runId = parsedUrl.searchParams.get('runId') || '';
+      const runs = listSavedMenuPriceRuns();
+      const target = runId ? runs.find((r) => r.runId === runId) : runs[0];
+      if (!target) {
+        return sendJson(res, 404, { ok: false, error: 'Belum ada audit log CSV Update Menu Price.' });
+      }
+      return serveDownloadFile(
+        res,
+        target.csvPath,
+        target.csvFileName,
+        'text/csv; charset=utf-8',
+        MENU_LOGS_DIR
       );
     }
 

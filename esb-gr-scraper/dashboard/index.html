@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ESB Local Automation Hub — Purchase Flow &amp; Stock Opname</title>
+  <title>ESB Local Automation Hub — Purchase Flow, Stock Opname &amp; Update Menu Price</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -13,7 +13,7 @@
     <div>
       <h1>ESB Local Automation Hub</h1>
       <p class="subtitle">
-        Kontrol terpisah untuk <strong>OUTLET (CDP :9222)</strong> &amp; <strong>CENTRAL (CDP :9223)</strong> &mdash; Purchase Flow &amp; Stock Opname
+        Kontrol terpisah untuk <strong>OUTLET (CDP :9222)</strong> &amp; <strong>CENTRAL (CDP :9223)</strong> &mdash; Purchase Flow, Stock Opname &amp; Update Menu Price
       </p>
     </div>
     <span id="serverBadge" class="badge badge-ok">Localhost Ready</span>
@@ -38,6 +38,9 @@
     </button>
     <button type="button" id="tabModeSo" class="mode-tab" data-mode="so">
       Stock Opname (Export Detail, JSON &amp; Merge 1 Excel)
+    </button>
+    <button type="button" id="tabModeMenu" class="mode-tab" data-mode="menu">
+      UPDATE MENU PRICE (Upload JSON &amp; Backup Log)
     </button>
   </nav>
 
@@ -80,6 +83,9 @@
           </button>
           <button id="btnGotoSo" class="btn btn-outline" type="button">
             Ke Page Stock Opname
+          </button>
+          <button id="btnGotoMenu" class="btn btn-outline" type="button">
+            Ke Page ESB Menu
           </button>
           <button id="btnDisconnect" class="btn btn-outline" type="button">
             Disconnect
@@ -393,6 +399,142 @@
           <span class="shortcut-label">Daftar File Hasil Gabungan (Siap Didownload Kapan Saja):</span>
           <div id="soRunsList" class="runs-list">
             <div class="empty-runs">Belum ada riwayat export Stock Opname.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PANEL MODE 3: UPDATE MENU PRICE ==================== -->
+    <div id="panelModeMenu" class="grid hidden">
+      <section class="card">
+        <div class="card-header">
+          <h2>1. Upload JSON &amp; Pilih Mode Channel Harga Menu</h2>
+          <span id="menuStageBadge" class="badge badge-neutral">Idle</span>
+        </div>
+
+        <div class="file-upload-row">
+          <label class="full-col">
+            Upload File JSON Daftar Harga Menu
+            <input type="file" id="menuJsonFile" accept=".json,application/json" />
+          </label>
+          <div class="btn-row" style="margin-top: 4px;">
+            <button id="btnDownloadSampleMenuJson" class="btn btn-outline btn-sm" type="button">
+              &#8681; Download Contoh JSON
+            </button>
+          </div>
+        </div>
+
+        <div id="menuPreviewBox" class="menu-preview-box">
+          <div class="empty-runs">Belum ada file JSON diupload. Upload JSON untuk melihat preview menu &amp; target harga.</div>
+        </div>
+
+        <div>
+          <span class="shortcut-label">Pilih Mode Channel yang Akan Di-Update (Sebelum Inject):</span>
+          <div class="channel-grid">
+            <label class="channel-chip">
+              <input type="checkbox" class="chk-menu-channel" value="GRABFOOD" checked />
+              <span>GRABFOOD</span>
+            </label>
+            <label class="channel-chip">
+              <input type="checkbox" class="chk-menu-channel" value="SHOPEEFOOD" />
+              <span>SHOPEEFOOD</span>
+            </label>
+            <label class="channel-chip">
+              <input type="checkbox" class="chk-menu-channel" value="TAKEAWAY" />
+              <span>TAKEAWAY</span>
+            </label>
+            <label class="channel-chip">
+              <input type="checkbox" class="chk-menu-channel" value="DINE IN" />
+              <span>DINE IN</span>
+            </label>
+            <label class="channel-chip">
+              <input type="checkbox" class="chk-menu-channel" value="GOFOOD" />
+              <span>GOFOOD</span>
+            </label>
+            <label class="channel-chip">
+              <input type="checkbox" class="chk-menu-channel" value="ESB ORDER" />
+              <span>ESB ORDER</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="branch-picker-box">
+          <div class="branch-picker-header">
+            <span class="shortcut-label" style="margin-bottom:0;">
+              Pilih Branch / Menu Template Spesifik (WAJIB Centang Manual):
+            </span>
+            <div class="branch-picker-actions">
+              <span id="menuSelectedBranchCount" class="badge badge-warn">0 dipilih</span>
+              <button type="button" id="btnSelectAllVisibleBranches" class="btn btn-outline btn-sm">Pilih Semua</button>
+              <button type="button" id="btnClearBranches" class="btn btn-outline btn-sm">Reset</button>
+            </div>
+          </div>
+          <input type="text" id="menuBranchSearch" placeholder="Cari nama branch (misal: JEMBER, BANYUWANGI, KEDAI CIAMSO)..." />
+          <div id="menuTemplateList" class="branch-checkbox-list"></div>
+        </div>
+
+        <div class="menu-safety-opts">
+          <label class="auth-toggle-row">
+            <input type="checkbox" id="chkMenuSetActive" checked />
+            <span>Otomatis centang Active (<code>flagActive</code>) pada template yang diupdate</span>
+          </label>
+          <label class="auth-toggle-row">
+            <input type="checkbox" id="chkMenuDryRun" />
+            <span>Dry Run / Simulasi (Cek kecocokan menu &amp; buat Backup Log tanpa klik Save)</span>
+          </label>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-meta">
+            <span id="menuMessage">Siap upload JSON &amp; update harga menu ESB</span>
+            <strong id="menuPercent">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div id="menuProgressBarFill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnStartMenuPrice" class="btn btn-primary" type="button">
+            Mulai Update Menu Price
+          </button>
+          <button id="btnRetryFailedMenu" class="btn btn-warn" type="button" disabled>
+            Inject Ulang Gagal (0)
+          </button>
+          <button id="btnStopMenuPrice" class="btn btn-danger" type="button" disabled>
+            Stop
+          </button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>2. Progress &amp; Riwayat Backup Log (JSON / CSV)</h2>
+        </div>
+
+        <div class="stats-grid stats-4">
+          <div class="stat-box">
+            <span class="stat-label">Total Menu</span>
+            <strong id="menuStatTotal">0</strong>
+          </div>
+          <div class="stat-box stat-ok">
+            <span class="stat-label">Selesai</span>
+            <strong id="menuStatProcessed">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Menu Aktif</span>
+            <strong id="menuStatCurrent" class="stat-code">-</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Gagal / Not Found</span>
+            <strong id="menuStatFailed">0</strong>
+          </div>
+        </div>
+
+        <div>
+          <span class="shortcut-label">Backup Log Sebelum &amp; Sesudah Update (Tersimpan Otomatis untuk Rollback):</span>
+          <div id="menuRunsList" class="runs-list">
+            <div class="empty-runs">Belum ada riwayat Update Menu Price.</div>
           </div>
         </div>
       </section>
