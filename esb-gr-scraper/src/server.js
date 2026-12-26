@@ -13,7 +13,8 @@ const {
   launchChrome,
   navigateToReportPage,
   navigateToStockOpnamePage,
-  navigateToMenuPage
+  navigateToMenuPage,
+  navigateToPurchasePaymentPage
 } = require('./browser/connect');
 const { inspectCurrentPage, scrapeGoodsReceipts } = require('./scraper/gr-scraper');
 const {
@@ -27,12 +28,22 @@ const {
   listSavedMenuPriceRuns
 } = require('./scraper/menu-price-updater');
 const {
+  PP_LOGS_DIR,
+  resolveBankAccountRule,
+  buildAdditionalInfo,
+  parsePurchasePaymentUpload,
+  matchAndGroupWithDb,
+  runPurchasePaymentInjector,
+  listSavedPpRuns
+} = require('./scraper/pp-injector');
+const {
   getEndpointConfig,
   pingEndpoint,
   authGetStatus,
   authSaveConfig,
   authGenerateToken,
-  authRevokeToken
+  authRevokeToken,
+  fetchPoFlowRecordsFromDb
 } = require('./services/sheets');
 const {
   KNOWN_16_OUTLETS,
@@ -106,6 +117,30 @@ function createMenuRuntimeState(profile) {
   };
 }
 
+function createPpRuntimeState(profile) {
+  return {
+    profile,
+    isRunning: false,
+    stopRequested: false,
+    stage: 'idle',
+    percent: 0,
+    totalSuppliers: 0,
+    processedSuppliers: 0,
+    failedCount: 0,
+    currentSupplierName: '',
+    message: 'Siap upload JSON/Excel & cocokkan GR dengan DB_AJB_DASHBOARD',
+    sourceFileName: '',
+    uploadMetadata: null,
+    matchedData: null,
+    supplierStatuses: {},
+    lastManifest: null,
+    error: null,
+    _parsedUpload: null,
+    _dbCacheCentral: [],
+    _dbCacheOutlet: []
+  };
+}
+
 // State Mode 1: Purchase Flow per Profil (OUTLET vs CENTRAL terpisah penuh)
 const runtimeStates = {
   outlet: createRuntimeState('outlet'),
@@ -122,6 +157,12 @@ const soRuntimeStates = {
 const menuRuntimeStates = {
   outlet: createMenuRuntimeState('outlet'),
   central: createMenuRuntimeState('central')
+};
+
+// State Mode 4: Purchase Payment per Profil (OUTLET vs CENTRAL terpisah penuh)
+const ppRuntimeStates = {
+  outlet: createPpRuntimeState('outlet'),
+  central: createPpRuntimeState('central')
 };
 
 function addLog(profile, level, message, meta = null) {
@@ -217,17 +258,26 @@ async function handleApi(req, res) {
   try {
     if (req.method === 'GET' && urlPath === '/api/state') {
       const profile = activeProfile;
+      const preferMode = parsedUrl.searchParams.get('mode') || null;
       const runtimeState = runtimeStates[profile];
       const soRuntimeState = soRuntimeStates[profile];
       const menuState = menuRuntimeStates[profile];
-      const browser = await getBrowserStatus(profile);
+      const ppState = ppRuntimeStates[profile];
+      const browser = await getBrowserStatus(profile, preferMode);
       const endpoint = getEndpointConfig(profile);
       const latestLocalExcel = findLatestLocalPurchaseFlowExcel(profile);
       const savedSoRuns = listSavedSoRuns(SO_EXPORTS_DIR);
       const savedMenuRuns = listSavedMenuPriceRuns();
+      const savedPpRuns = listSavedPpRuns();
       runtimeState.lastSync.endpointConfigured = endpoint.configured;
 
       const { uploadedGroupedMenus: _omitGrouped, ...menuRuntimePublic } = menuState;
+      const {
+        _parsedUpload: _omitPpParsed,
+        _dbCacheCentral: _omitDbC,
+        _dbCacheOutlet: _omitDbO,
+        ...ppRuntimePublic
+      } = ppState;
 
       return sendJson(res, 200, {
         ok: true,
@@ -249,7 +299,9 @@ async function handleApi(req, res) {
         soRuntime: soRuntimeState,
         soSavedRuns: savedSoRuns,
         menuRuntime: menuRuntimePublic,
-        menuSavedRuns: savedMenuRuns
+        menuSavedRuns: savedMenuRuns,
+        ppRuntime: ppRuntimePublic,
+        ppSavedRuns: savedPpRuns
       });
     }
 
@@ -258,7 +310,14 @@ async function handleApi(req, res) {
       const body = await readJsonBody(req).catch(() => ({}));
       const profile = normalizeProfile(body.profile || queryProfile);
       activeProfile = profile;
-      const mode = body.mode === 'so' ? 'so' : body.mode === 'menu' ? 'menu' : 'po';
+      const mode =
+        body.mode === 'so'
+          ? 'so'
+          : body.mode === 'menu'
+          ? 'menu'
+          : body.mode === 'pp'
+          ? 'pp'
+          : 'po';
       const info = launchChrome(mode, profile);
       addLog(
         profile,
@@ -272,7 +331,8 @@ async function handleApi(req, res) {
       const body = await readJsonBody(req).catch(() => ({}));
       const profile = normalizeProfile(body.profile || queryProfile);
       activeProfile = profile;
-      const status = await connectBrowser(profile);
+      const preferMode = body.mode || parsedUrl.searchParams.get('mode') || null;
+      const status = await connectBrowser(profile, preferMode);
       addLog(
         profile,
         'success',
@@ -991,6 +1051,327 @@ async function handleApi(req, res) {
         target.csvFileName,
         'text/csv; charset=utf-8',
         MENU_LOGS_DIR
+      );
+    }
+
+    // ==================== MODE 4: PURCHASE PAYMENT (PP) ROUTES ====================
+    if (req.method === 'POST' && urlPath === '/api/pp/goto-page') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const session = await navigateToPurchasePaymentPage(profile);
+      addLog(
+        profile,
+        session.ppSessionReady ? 'success' : 'warn',
+        `[PP] Navigasi Purchase Payment: ${session.ppReason}`
+      );
+      return sendJson(res, 200, { ok: true, session });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/pp/upload-and-match') {
+      const body = await readJsonBody(req);
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const ppState = ppRuntimeStates[profile];
+
+      if (ppState.isRunning) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: 'Proses Purchase Payment sedang berjalan.'
+        });
+      }
+
+      const fileName = String(body.fileName || 'pp-upload.json').trim() || 'pp-upload.json';
+      const parsedUpload = parsePurchasePaymentUpload({
+        fileName,
+        jsonContent: body.jsonContent,
+        excelBase64: body.excelBase64
+      });
+
+      addLog(
+        profile,
+        'info',
+        `[PP] File "${fileName}" dibaca (${parsedUpload.totalRows} GR). Menarik database CENTRAL_PO_FLOW_DATA & PO_FLOW_DATA dari DB_AJB_DASHBOARD...`
+      );
+
+      // Tarik kedua sheet (CENTRAL_PO_FLOW_DATA & PO_FLOW_DATA) secara paralel dari DB_AJB_DASHBOARD
+      const [dbCentralRes, dbOutletRes] = await Promise.all([
+        fetchPoFlowRecordsFromDb('central').catch(() => ({ records: [] })),
+        fetchPoFlowRecordsFromDb('outlet').catch(() => ({ records: [] }))
+      ]);
+
+      const matched = matchAndGroupWithDb({
+        parsedUpload,
+        dbRecordsCentral: dbCentralRes.records || [],
+        dbRecordsOutlet: dbOutletRes.records || [],
+        profile,
+        paymentDateYmd: body.paymentDateYmd || '',
+        overrideTaxType: body.overrideTaxType || '',
+        overrideEntityCode: body.overrideEntityCode || '',
+        overridePrepareBy: body.overridePrepareBy || '',
+        overrideBankAccount: body.overrideBankAccount || '',
+        overrideAdditionalInfo: body.overrideAdditionalInfo || ''
+      });
+
+      ppState._parsedUpload = parsedUpload;
+      ppState._dbCacheCentral = dbCentralRes.records || [];
+      ppState._dbCacheOutlet = dbOutletRes.records || [];
+      ppState.sourceFileName = fileName;
+      ppState.uploadMetadata = parsedUpload.metadata;
+      ppState.matchedData = matched;
+      ppState.supplierStatuses = {};
+      ppState.totalSuppliers = matched.stats.totalSuppliers;
+      ppState.processedSuppliers = 0;
+      ppState.failedCount = 0;
+      ppState.currentSupplierName = '';
+      ppState.percent = 0;
+      ppState.stage = 'idle';
+      ppState.error = null;
+      ppState.message = `Siap! ${matched.stats.readySuppliers}/${matched.stats.totalSuppliers} supplier siap PP (${matched.stats.readyCount}/${matched.stats.totalRows} GR sudah PI). Bank: ${matched.config.bankAccount}.`;
+
+      addLog(
+        profile,
+        'success',
+        `[PP] Analisa DB selesai (${fileName}): ${matched.stats.totalSuppliers} supplier | Siap PI=${matched.stats.readyCount}, Belum PI=${matched.stats.noPiCount}, Sudah PP=${matched.stats.alreadyPpCount}, Tidak di DB=${matched.stats.notInDbCount}.`
+      );
+
+      return sendJson(res, 200, {
+        ok: true,
+        metadata: parsedUpload.metadata,
+        matched
+      });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/pp/recompute') {
+      const body = await readJsonBody(req);
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const ppState = ppRuntimeStates[profile];
+
+      if (!ppState._parsedUpload) {
+        const taxType = body.overrideTaxType || 'NON_PPN';
+        const entityCode = body.overrideEntityCode || 'AJB';
+        const bankAccount = body.overrideBankAccount || resolveBankAccountRule(taxType, entityCode);
+        const additionalInfo =
+          body.overrideAdditionalInfo ||
+          buildAdditionalInfo({
+            paymentDateYmd: body.paymentDateYmd || '',
+            taxType,
+            entityCode,
+            prepareBy: body.overridePrepareBy || 'PUTRI'
+          });
+        return sendJson(res, 200, {
+          ok: true,
+          previewOnly: true,
+          config: { taxType, entityCode, bankAccount, additionalInfo }
+        });
+      }
+
+      const matched = matchAndGroupWithDb({
+        parsedUpload: ppState._parsedUpload,
+        dbRecordsCentral: ppState._dbCacheCentral || [],
+        dbRecordsOutlet: ppState._dbCacheOutlet || [],
+        profile,
+        paymentDateYmd: body.paymentDateYmd || '',
+        overrideTaxType: body.overrideTaxType || '',
+        overrideEntityCode: body.overrideEntityCode || '',
+        overridePrepareBy: body.overridePrepareBy || '',
+        overrideBankAccount: body.overrideBankAccount || '',
+        overrideAdditionalInfo: body.overrideAdditionalInfo || ''
+      });
+      ppState.matchedData = matched;
+      return sendJson(res, 200, { ok: true, matched });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/pp/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const ppState = ppRuntimeStates[profile];
+      if (ppState.isRunning) {
+        ppState.stopRequested = true;
+        ppState.message = 'Menghentikan proses Purchase Payment setelah supplier aktif selesai...';
+        addLog(profile, 'warn', '[PP] Permintaan Stop diterima.');
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/pp/start') {
+      const body = await readJsonBody(req);
+      const profile = normalizeProfile(body.profile || queryProfile);
+      activeProfile = profile;
+      const runtimeState = runtimeStates[profile];
+      const soRuntimeState = soRuntimeStates[profile];
+      const menuState = menuRuntimeStates[profile];
+      const ppState = ppRuntimeStates[profile];
+
+      if (ppState.isRunning || runtimeState.isRunning || soRuntimeState.isRunning || menuState.isRunning) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: `Ada proses automation lain yang sedang berjalan di Chrome ${profile.toUpperCase()}.`
+        });
+      }
+
+      if (!ppState.matchedData || !ppState.matchedData.supplierGroups || ppState.matchedData.supplierGroups.length === 0) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'Upload JSON/Excel dan cocokkan dengan DB_AJB_DASHBOARD terlebih dahulu.'
+        });
+      }
+
+      const paymentDateYmd = String(body.paymentDateYmd || '').trim();
+      if (!paymentDateYmd) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'Tanggal Payment wajib dipilih di dashboard sebelum inject.'
+        });
+      }
+
+      const dryRun = Boolean(body.dryRun);
+      const stopBeforeSave = Boolean(body.stopBeforeSave);
+      const abortOnSubtotalMismatch = body.abortOnSubtotalMismatch !== false;
+
+      // Recompute bankAccount & additionalInfo terbaru sebelum eksekusi
+      const latestMatched = matchAndGroupWithDb({
+        parsedUpload: ppState._parsedUpload,
+        dbRecordsCentral: ppState._dbCacheCentral || [],
+        dbRecordsOutlet: ppState._dbCacheOutlet || [],
+        profile,
+        paymentDateYmd,
+        overrideTaxType: body.overrideTaxType || '',
+        overrideEntityCode: body.overrideEntityCode || '',
+        overridePrepareBy: body.overridePrepareBy || '',
+        overrideBankAccount: body.overrideBankAccount || '',
+        overrideAdditionalInfo: body.overrideAdditionalInfo || ''
+      });
+      ppState.matchedData = latestMatched;
+
+      const selectedSupplierKeys = Array.isArray(body.selectedSupplierKeys)
+        ? body.selectedSupplierKeys.map((k) => String(k || '').trim().toUpperCase()).filter(Boolean)
+        : [];
+
+      let targetGroups = latestMatched.supplierGroups;
+      if (selectedSupplierKeys.length > 0) {
+        const keySet = new Set(selectedSupplierKeys);
+        targetGroups = latestMatched.supplierGroups.filter((g) => keySet.has(g.supplierKey));
+      }
+      if (targetGroups.length === 0) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'Pilih minimal 1 supplier untuk di-inject.'
+        });
+      }
+
+      const page = dryRun ? null : getActivePage('pp', profile);
+
+      ppState.isRunning = true;
+      ppState.stopRequested = false;
+      ppState.stage = 'starting';
+      ppState.percent = 2;
+      ppState.totalSuppliers = targetGroups.length;
+      ppState.processedSuppliers = 0;
+      ppState.failedCount = 0;
+      ppState.currentSupplierName = '';
+      ppState.error = null;
+      ppState.message = dryRun
+        ? `Memulai SIMULASI (Dry Run) ${targetGroups.length} supplier...`
+        : `Memulai Inject Purchase Payment (${targetGroups.length} supplier)...`;
+
+      addLog(
+        profile,
+        'info',
+        `[PP] Mulai ${dryRun ? '[DRY RUN] ' : stopBeforeSave ? '[REVIEW MODE] ' : ''}Purchase Payment (${targetGroups.length} supplier) | Tgl: ${paymentDateYmd} | Bank: ${latestMatched.config.bankAccount} | Info: ${latestMatched.config.additionalInfo}`
+      );
+
+      (async () => {
+        try {
+          const { runData, manifest } = await runPurchasePaymentInjector(page, {
+            supplierGroups: targetGroups,
+            paymentDateYmd,
+            bankAccount: latestMatched.config.bankAccount,
+            additionalInfo: latestMatched.config.additionalInfo,
+            dryRun,
+            stopBeforeSave,
+            abortOnSubtotalMismatch,
+            sourceFileName: ppState.sourceFileName || 'pp-upload.json',
+            profile,
+            shouldStop: () => ppState.stopRequested,
+            onProgress: (p) => {
+              if (p.stage) ppState.stage = p.stage;
+              if (typeof p.percent === 'number') ppState.percent = p.percent;
+              if (typeof p.totalSuppliers === 'number') ppState.totalSuppliers = p.totalSuppliers;
+              if (typeof p.processedSuppliers === 'number') ppState.processedSuppliers = p.processedSuppliers;
+              if (p.currentSupplierName !== undefined) ppState.currentSupplierName = p.currentSupplierName;
+              if (p.message) ppState.message = p.message;
+              if (p.lastSupplierResult && p.lastSupplierResult.supplierKey) {
+                ppState.supplierStatuses[p.lastSupplierResult.supplierKey] = {
+                  ...p.lastSupplierResult,
+                  updatedAt: new Date().toISOString()
+                };
+              }
+            }
+          });
+
+          ppState.lastManifest = manifest;
+          ppState.processedSuppliers = runData.summary.processedSuppliers;
+          ppState.failedCount = runData.summary.failedSuppliers || 0;
+          ppState.percent = runData.stoppedByUser
+            ? Math.round((runData.summary.processedSuppliers / Math.max(1, runData.summary.totalSuppliers)) * 100)
+            : 100;
+          ppState.stage = 'idle';
+          ppState.message = runData.stoppedByUser
+            ? `Dihentikan oleh user (${runData.summary.processedSuppliers}/${runData.summary.totalSuppliers} supplier). Log tersimpan (${manifest.runId}).`
+            : `${dryRun ? '[DRY RUN] ' : ''}Selesai! ${runData.summary.savedSuppliers}/${runData.summary.totalSuppliers} supplier diproses. Log tersimpan (${manifest.runId}).`;
+
+          addLog(
+            profile,
+            runData.stoppedByUser || ppState.failedCount > 0 ? 'warn' : 'success',
+            `[PP] ${dryRun ? '[DRY RUN] ' : ''}${runData.stoppedByUser ? 'Dihentikan' : 'Selesai'} (${manifest.runId}): Berhasil=${runData.summary.savedSuppliers}, Dilewati=${runData.summary.skippedSuppliers}, Gagal=${runData.summary.failedSuppliers}.`
+          );
+        } catch (err) {
+          ppState.stage = 'error';
+          ppState.percent = 0;
+          ppState.error = err.message;
+          ppState.message = `Gagal: ${err.message}`;
+          addLog(profile, 'error', `[PP] ${err.message}`);
+        } finally {
+          ppState.isRunning = false;
+          ppState.stopRequested = false;
+        }
+      })();
+
+      return sendJson(res, 202, { ok: true, message: 'Proses Purchase Payment dimulai' });
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/pp/download/json') {
+      const runId = parsedUrl.searchParams.get('runId') || '';
+      const runs = listSavedPpRuns();
+      const target = runId ? runs.find((r) => r.runId === runId) : runs[0];
+      if (!target) {
+        return sendJson(res, 404, { ok: false, error: 'Belum ada log JSON Purchase Payment.' });
+      }
+      return serveDownloadFile(
+        res,
+        target.jsonPath,
+        target.jsonFileName,
+        'application/json; charset=utf-8',
+        PP_LOGS_DIR
+      );
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/pp/download/csv') {
+      const runId = parsedUrl.searchParams.get('runId') || '';
+      const runs = listSavedPpRuns();
+      const target = runId ? runs.find((r) => r.runId === runId) : runs[0];
+      if (!target) {
+        return sendJson(res, 404, { ok: false, error: 'Belum ada audit CSV Purchase Payment.' });
+      }
+      return serveDownloadFile(
+        res,
+        target.csvPath,
+        target.csvFileName,
+        'text/csv; charset=utf-8',
+        PP_LOGS_DIR
       );
     }
 

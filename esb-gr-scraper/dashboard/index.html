@@ -37,10 +37,13 @@
       Purchase Flow (PO &rarr; GR &rarr; PI &rarr; PP)
     </button>
     <button type="button" id="tabModeSo" class="mode-tab" data-mode="so">
-      Stock Opname (Export Detail, JSON &amp; Merge 1 Excel)
+      Stock Opname (Export Detail &amp; Merge)
     </button>
     <button type="button" id="tabModeMenu" class="mode-tab" data-mode="menu">
-      UPDATE MENU PRICE (Upload JSON &amp; Backup Log)
+      UPDATE MENU PRICE (JSON &amp; Backup)
+    </button>
+    <button type="button" id="tabModePp" class="mode-tab" data-mode="pp">
+      PURCHASE PAYMENT (PP Auto-Inject)
     </button>
   </nav>
 
@@ -86,6 +89,9 @@
           </button>
           <button id="btnGotoMenu" class="btn btn-outline" type="button">
             Ke Page ESB Menu
+          </button>
+          <button id="btnGotoPp" class="btn btn-outline" type="button">
+            Ke Page Purchase Payment
           </button>
           <button id="btnDisconnect" class="btn btn-outline" type="button">
             Disconnect
@@ -535,6 +541,139 @@
           <span class="shortcut-label">Backup Log Sebelum &amp; Sesudah Update (Tersimpan Otomatis untuk Rollback):</span>
           <div id="menuRunsList" class="runs-list">
             <div class="empty-runs">Belum ada riwayat Update Menu Price.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PANEL MODE 4: PURCHASE PAYMENT (PP) ==================== -->
+    <div id="panelModePp" class="grid hidden">
+      <section class="card">
+        <div class="card-header">
+          <h2>1. Upload JSON / Excel &amp; Setting Purchase Payment</h2>
+          <span id="ppStageBadge" class="badge badge-neutral">Idle</span>
+        </div>
+
+        <div class="file-upload-row">
+          <label class="full-col">
+            Upload File JSON / Excel (.json / .xlsx) &rarr; Otomatis Cocokkan ke DB_AJB_DASHBOARD
+            <input type="file" id="ppUploadFile" accept=".json,.xlsx,.xls,application/json" />
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label>
+            Tanggal Payment (Wajib Pilih)
+            <input type="date" id="ppPaymentDate" />
+          </label>
+          <label>
+            Tipe Pajak
+            <select id="ppTaxType">
+              <option value="NON_PPN">NON PPN (&rarr; BCA CENTRAL)</option>
+              <option value="PPN">PPN (&rarr; BCA AJB / BCA CIB)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label>
+            Entity / PT
+            <select id="ppEntityCode">
+              <option value="AJB">AJB</option>
+              <option value="CIB">CIB</option>
+            </select>
+          </label>
+          <label>
+            Prepare By (Nama di Additional Info)
+            <input type="text" id="ppPrepareBy" value="PUTRI" placeholder="misal: PUTRI" />
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label>
+            Bank Account ESB (Auto-Rule)
+            <select id="ppBankAccount">
+              <option value="1 1 02 01 - BCACENTRAL">1 1 02 01 - BCACENTRAL (ALL NON PPN)</option>
+              <option value="1 1 02 02 - BCA AJB CENTRAL">1 1 02 02 - BCA AJB CENTRAL (PPN AJB)</option>
+              <option value="1 1 02 04 - BCA CIB CENTRAL">1 1 02 04 - BCA CIB CENTRAL (PPN CIB)</option>
+            </select>
+          </label>
+          <label>
+            Additional Information (Template Otomatis)
+            <input type="text" id="ppAdditionalInfo" placeholder="PR 15 DES 2026 ( NON PPN CIB PUTRI )" />
+          </label>
+        </div>
+
+        <div class="menu-safety-opts">
+          <label class="auth-toggle-row">
+            <input type="checkbox" id="chkPpDryRun" checked />
+            <span>Dry Run / Simulasi (Cek kecocokan DB, PI &amp; Subtotal + buat Log tanpa menyentuh ESB)</span>
+          </label>
+          <label class="auth-toggle-row">
+            <input type="checkbox" id="chkPpStopBeforeSave" />
+            <span>Isi Form ESB &amp; Berhenti Sebelum Save (Review manual dulu di tab Chrome)</span>
+          </label>
+          <label class="auth-toggle-row">
+            <input type="checkbox" id="chkPpAbortSubtotal" checked />
+            <span>Batalkan Save otomatis jika Subtotal ESB beda dengan JSON/Excel</span>
+          </label>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-meta">
+            <span id="ppMessage">Siap upload JSON/Excel &amp; cocokkan GR dengan DB_AJB_DASHBOARD</span>
+            <strong id="ppPercent">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div id="ppProgressBarFill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnStartPp" class="btn btn-primary" type="button">
+            Inject Semua Supplier Terpilih
+          </button>
+          <button id="btnRetryFailedPp" class="btn btn-warn" type="button" disabled>
+            Inject Ulang Gagal (0)
+          </button>
+          <button id="btnStopPp" class="btn btn-danger" type="button" disabled>
+            Stop
+          </button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>2. Analisa Subtotal, Daftar Supplier &amp; Riwayat Log PP</h2>
+        </div>
+
+        <div class="stats-grid stats-4">
+          <div class="stat-box">
+            <span class="stat-label">Total Supplier</span>
+            <strong id="ppStatTotalSup">0</strong>
+          </div>
+          <div class="stat-box stat-ok">
+            <span class="stat-label">GR Siap PI</span>
+            <strong id="ppStatReadyGr">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Belum PI / Not in DB</span>
+            <strong id="ppStatNotReady">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Gagal / Beda Subtotal</span>
+            <strong id="ppStatFailed">0</strong>
+          </div>
+        </div>
+
+        <div id="ppSupplierBox" class="menu-preview-box">
+          <div class="empty-runs">Belum ada file diupload. Upload JSON/Excel untuk mencocokkan GR &rarr; PI dari DB_AJB_DASHBOARD dan mengelompokkan per Supplier.</div>
+        </div>
+
+        <div>
+          <span class="shortcut-label">Riwayat Audit Log Purchase Payment (JSON &amp; CSV):</span>
+          <div id="ppRunsList" class="runs-list">
+            <div class="empty-runs">Belum ada riwayat inject Purchase Payment.</div>
           </div>
         </div>
       </section>

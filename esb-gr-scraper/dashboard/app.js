@@ -12,6 +12,15 @@ let isMenuRunningNow = false;
 const selectedMenuTemplatesSet = new Set();
 const selectedMenuNamesSet = new Set();
 
+// Mode 4: Purchase Payment state
+let lastPpDataSignature = '';
+let lastPpMatchedData = null;
+let lastPpSupplierStatuses = {};
+let lastPpStatusSignature = '';
+let activeRunningPpSupplier = '';
+let isPpRunningNow = false;
+const selectedPpSupplierKeysSet = new Set();
+
 const ESB_MENU_TEMPLATES = [
   { channel: 'DINE IN', name: 'DINE IN - CIAMSO BANDUNG' },
   { channel: 'DINE IN', name: 'DINE IN - CIAMSO BANYUWANGI' },
@@ -164,6 +173,7 @@ function switchProfile(profile) {
   localStorage.setItem('esbActiveProfile', currentProfile);
   knownSoBranchSignature = '';
   lastMenuPreviewSignature = '';
+  lastPpDataSignature = '';
 
   const btnOut = el('btnProfileOutlet');
   const btnCen = el('btnProfileCentral');
@@ -181,19 +191,23 @@ function switchProfile(profile) {
 }
 
 function switchMode(mode) {
-  currentMode = mode === 'so' ? 'so' : mode === 'menu' ? 'menu' : 'po';
+  currentMode = mode === 'so' ? 'so' : mode === 'menu' ? 'menu' : mode === 'pp' ? 'pp' : 'po';
   el('tabModePo').classList.toggle('active', currentMode === 'po');
   el('tabModeSo').classList.toggle('active', currentMode === 'so');
   el('tabModeMenu').classList.toggle('active', currentMode === 'menu');
+  el('tabModePp').classList.toggle('active', currentMode === 'pp');
   el('panelModePo').classList.toggle('hidden', currentMode !== 'po');
   el('panelModeSo').classList.toggle('hidden', currentMode !== 'so');
   el('panelModeMenu').classList.toggle('hidden', currentMode !== 'menu');
+  el('panelModePp').classList.toggle('hidden', currentMode !== 'pp');
 
   el('activeTargetUrl').textContent =
     currentMode === 'so'
       ? 'https://erp.esb.co.id/stock-opname'
       : currentMode === 'menu'
       ? 'https://erp.esb.co.id/menu'
+      : currentMode === 'pp'
+      ? 'https://erp.esb.co.id/purchase-payment'
       : 'https://erp.esb.co.id/report/report-po-payment';
 }
 
@@ -222,10 +236,10 @@ async function callApi(path, method = 'GET', body = null) {
   let url = path;
   if (method === 'GET') {
     const sep = path.includes('?') ? '&' : '?';
-    url = `${path}${sep}profile=${encodeURIComponent(currentProfile)}`;
+    url = `${path}${sep}profile=${encodeURIComponent(currentProfile)}&mode=${encodeURIComponent(currentMode)}`;
   } else {
     opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify({ ...(body || {}), profile: currentProfile });
+    opts.body = JSON.stringify({ ...(body || {}), profile: currentProfile, mode: (body && body.mode) || currentMode });
   }
   const res = await fetch(url, opts);
   const data = await res.json();
@@ -698,6 +712,383 @@ function downloadSampleMenuJson() {
   URL.revokeObjectURL(url);
 }
 
+// ==================== MODE 4: PURCHASE PAYMENT (PP) HELPERS ====================
+const ID_MONTHS_SHORT_UI = [
+  'JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN',
+  'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'
+];
+
+function computePpBankRuleUi(taxType, entityCode) {
+  if (taxType === 'NON_PPN') return '1 1 02 01 - BCACENTRAL';
+  return entityCode === 'CIB' ? '1 1 02 04 - BCA CIB CENTRAL' : '1 1 02 02 - BCA AJB CENTRAL';
+}
+
+function buildPpAdditionalInfoUi(paymentDateYmd, taxType, entityCode, prepareBy) {
+  let dateLabel = 'DD BULAN YYYY';
+  if (paymentDateYmd && /^\d{4}-\d{2}-\d{2}$/.test(paymentDateYmd)) {
+    const [y, m, d] = paymentDateYmd.split('-');
+    const idx = Math.max(0, Math.min(11, Number(m) - 1));
+    dateLabel = `${Number(d)} ${ID_MONTHS_SHORT_UI[idx]} ${y}`;
+  }
+  const taxLbl = taxType === 'PPN' ? 'PPN' : 'NON PPN';
+  const entLbl = entityCode === 'CIB' ? 'CIB' : 'AJB';
+  const prepLbl = String(prepareBy || 'PUTRI').trim().toUpperCase() || 'PUTRI';
+  return `PR ${dateLabel} ( ${taxLbl} ${entLbl} ${prepLbl} )`;
+}
+
+function updatePpAutoRulesPreview(syncBank = true) {
+  const payDate = el('ppPaymentDate')?.value || formatLocalYmd(new Date());
+  const taxType = el('ppTaxType')?.value || 'NON_PPN';
+  const entityCode = el('ppEntityCode')?.value || 'AJB';
+  const prepareBy = el('ppPrepareBy')?.value || 'PUTRI';
+  if (syncBank && el('ppBankAccount')) {
+    el('ppBankAccount').value = computePpBankRuleUi(taxType, entityCode);
+  }
+  if (el('ppAdditionalInfo')) {
+    el('ppAdditionalInfo').value = buildPpAdditionalInfoUi(payDate, taxType, entityCode, prepareBy);
+  }
+}
+
+function initPpDefaults() {
+  if (el('ppPaymentDate')) {
+    el('ppPaymentDate').value = formatLocalYmd(new Date());
+  }
+  updatePpAutoRulesPreview(true);
+}
+
+function getPpSupplierStatusMeta(supplierKey) {
+  const key = String(supplierKey || '').trim().toUpperCase();
+  if (isPpRunningNow && activeRunningPpSupplier && activeRunningPpSupplier.toUpperCase() === key) {
+    return {
+      group: 'running',
+      badgeClass: 'status-pill-warn',
+      label: 'MEMPROSES...',
+      msg: 'Sedang memproses di ESB Purchase Payment...',
+      msgClass: ''
+    };
+  }
+  const st = lastPpSupplierStatuses[key];
+  if (!st) return null;
+  if (st.status === 'SAVED') {
+    return { group: 'ok', badgeClass: 'status-pill-ok', label: 'BERHASIL', msg: st.message, msgClass: 'is-ok' };
+  }
+  if (st.status === 'FILLED_REVIEW') {
+    return { group: 'ok', badgeClass: 'status-pill-info', label: 'TERISI (REVIEW)', msg: st.message, msgClass: 'is-ok' };
+  }
+  if (st.status === 'DRY_RUN_OK') {
+    return { group: 'ok', badgeClass: 'status-pill-info', label: 'SIMULASI OK', msg: st.message, msgClass: 'is-ok' };
+  }
+  if (st.status === 'SUBTOTAL_MISMATCH') {
+    return { group: 'fail', badgeClass: 'status-pill-err', label: 'SUBTOTAL BEDA', msg: st.message, msgClass: 'is-err' };
+  }
+  if (st.status === 'SKIPPED') {
+    return { group: 'skip', badgeClass: 'status-pill-warn', label: 'DILEWATI', msg: st.message, msgClass: '' };
+  }
+  return { group: 'fail', badgeClass: 'status-pill-err', label: 'GAGAL', msg: st.message, msgClass: 'is-err' };
+}
+
+function getFailedPpSupplierKeys() {
+  if (!lastPpMatchedData || !lastPpMatchedData.supplierGroups) return [];
+  return lastPpMatchedData.supplierGroups
+    .filter((g) => {
+      const meta = getPpSupplierStatusMeta(g.supplierKey);
+      return meta && (meta.group === 'fail' || meta.group === 'skip');
+    })
+    .map((g) => g.supplierKey);
+}
+
+function updatePpRetryFailedButton() {
+  const btn = el('btnRetryFailedPp');
+  if (!btn) return;
+  const failed = getFailedPpSupplierKeys();
+  btn.textContent = `Inject Ulang Gagal (${failed.length})`;
+  btn.disabled = isPpRunningNow || failed.length === 0;
+}
+
+function updatePpSelectedBadge() {
+  const badge = el('ppSelectedSupCount');
+  if (!badge || !lastPpMatchedData) return;
+  const total = (lastPpMatchedData.supplierGroups || []).length;
+  const count = selectedPpSupplierKeysSet.size;
+  badge.textContent = `${count}/${total} supplier dipilih`;
+  badge.className = count > 0 ? 'badge badge-ok' : 'badge badge-warn';
+}
+
+function renderPpSupplierListOnly() {
+  const listEl = el('ppSupplierListEl');
+  if (!listEl || !lastPpMatchedData) return;
+  const q = (el('ppSupplierSearch')?.value || '').trim().toUpperCase();
+  const filterMode = el('ppSupplierStatusFilter')?.value || 'ALL';
+
+  const groups = (lastPpMatchedData.supplierGroups || []).filter((g) => {
+    if (q && !g.supplierName.toUpperCase().includes(q) && !g.vendorNameJson.toUpperCase().includes(q)) {
+      return false;
+    }
+    if (filterMode === 'READY' && g.readyPiNumbers.length === 0) return false;
+    if (filterMode === 'MISMATCH' && g.subtotalMatch) return false;
+    if (filterMode === 'NOT_READY' && g.noPiCount === 0 && g.notInDbCount === 0) return false;
+    if (filterMode === 'OK' || filterMode === 'FAIL') {
+      const meta = getPpSupplierStatusMeta(g.supplierKey);
+      if (filterMode === 'OK' && (!meta || meta.group !== 'ok')) return false;
+      if (filterMode === 'FAIL' && (!meta || (meta.group !== 'fail' && meta.group !== 'skip'))) return false;
+    }
+    return true;
+  });
+
+  if (groups.length === 0) {
+    listEl.innerHTML = '<li style="justify-content:center;color:var(--muted);">Tidak ada supplier yang cocok dengan filter.</li>';
+    updatePpSelectedBadge();
+    return;
+  }
+
+  listEl.innerHTML = groups
+    .map((g) => {
+      const checked = selectedPpSupplierKeysSet.has(g.supplierKey);
+      const meta = getPpSupplierStatusMeta(g.supplierKey);
+      const isFailed = meta && (meta.group === 'fail' || meta.group === 'skip');
+      const statusBadge = meta
+        ? `<span class="status-pill ${meta.badgeClass}">${escHtml(meta.label)}</span>`
+        : '';
+      const subtotalBadge =
+        g.readyCount === 0
+          ? `<span class="status-pill status-pill-warn">BELUM ADA PI</span>`
+          : g.subtotalMatch
+          ? `<span class="status-pill status-pill-ok">SUBTOTAL COCOK</span>`
+          : `<span class="status-pill status-pill-err">BEDA Rp ${Number(g.subtotalDiff).toLocaleString('id-ID')}</span>`;
+
+      const piPreview =
+        g.readyPiNumbers.length > 0
+          ? g.readyPiNumbers.join(', ')
+          : '(Belum ada nomor PI di DB)';
+
+      const grMini = (g.items || [])
+        .map((it) => {
+          const stTag =
+            it.matchStatus === 'READY_PI'
+              ? `PI: ${it.piNumber}`
+              : it.matchStatus === 'ALREADY_PP'
+              ? `SUDAH PP (${it.ppNumber})`
+              : it.matchStatus === 'NO_PI_YET'
+              ? 'BELUM DI-PI'
+              : 'GR TIDAK DI DB';
+          return `<div>${escHtml(it.grNumber)} &rarr; <strong>${escHtml(stTag)}</strong> | Excel: Rp ${Number(it.excelAmount).toLocaleString('id-ID')} vs DB: Rp ${Number(it.dbPiTotal || it.dbGrTotal).toLocaleString('id-ID')}</div>`;
+        })
+        .join('');
+
+      const msgHtml = meta && meta.msg
+        ? `<span class="menu-item-status-msg ${meta.msgClass}">${escHtml(meta.msg)}</span>`
+        : '';
+
+      return `
+        <li>
+          <label class="menu-item-check">
+            <input type="checkbox" class="chk-pp-sup" value="${escHtml(g.supplierKey)}" ${checked ? 'checked' : ''} />
+            <span class="menu-item-info">
+              <span class="menu-item-title-row">
+                <strong>${escHtml(g.supplierName)}</strong>
+                ${subtotalBadge}
+                ${statusBadge}
+              </span>
+              <span class="menu-item-prices">
+                GR Siap: <strong>${g.readyCount}/${g.totalGrCount}</strong> &bull;
+                Excel: <strong>Rp ${Number(g.excelSubtotal).toLocaleString('id-ID')}</strong> vs
+                DB PI: <strong>Rp ${Number(g.dbPiSubtotal).toLocaleString('id-ID')}</strong>
+              </span>
+              <span class="menu-item-prices">Ref PI: ${escHtml(piPreview)}</span>
+              ${msgHtml}
+              <details class="pp-sup-details">
+                <summary>Lihat ${g.totalGrCount} detail GR</summary>
+                <div class="pp-gr-mini-list">${grMini}</div>
+              </details>
+            </span>
+          </label>
+          <button type="button" class="btn ${isFailed ? 'btn-warn' : 'btn-secondary'} btn-inject-one btn-pp-one" data-sup-key="${escHtml(g.supplierKey)}" ${isPpRunningNow ? 'disabled' : ''}>
+            ${isFailed ? 'Inject Ulang' : 'Inject 1 Supplier'}
+          </button>
+        </li>
+      `;
+    })
+    .join('');
+
+  listEl.querySelectorAll('.chk-pp-sup').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      if (chk.checked) selectedPpSupplierKeysSet.add(chk.value);
+      else selectedPpSupplierKeysSet.delete(chk.value);
+      updatePpSelectedBadge();
+    });
+  });
+
+  listEl.querySelectorAll('.btn-pp-one').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.getAttribute('data-sup-key');
+      if (k) triggerPpInjection([k], btn);
+    });
+  });
+
+  updatePpSelectedBadge();
+  updatePpRetryFailedButton();
+}
+
+function renderPpMatchedView(matched, fileName) {
+  const sig = matched
+    ? `${fileName}|${matched.stats?.totalRows}|${matched.stats?.totalSuppliers}|${matched.stats?.readyCount}`
+    : 'EMPTY';
+  if (sig === lastPpDataSignature) return;
+  lastPpDataSignature = sig;
+  lastPpMatchedData = matched || null;
+  selectedPpSupplierKeysSet.clear();
+
+  const box = el('ppSupplierBox');
+  if (!box) return;
+  if (!matched || !matched.supplierGroups || matched.supplierGroups.length === 0) {
+    box.innerHTML =
+      '<div class="empty-runs">Belum ada file diupload. Upload JSON/Excel untuk mencocokkan GR &rarr; PI dari DB_AJB_DASHBOARD dan mengelompokkan per Supplier.</div>';
+    return;
+  }
+
+  // Default: centang semua supplier yang punya PI siap bayar
+  matched.supplierGroups.forEach((g) => {
+    if (g.readyPiNumbers.length > 0) selectedPpSupplierKeysSet.add(g.supplierKey);
+  });
+
+  box.innerHTML = `
+    <div class="menu-preview-header">
+      <span>File: ${escHtml(fileName || '-')} (${matched.stats.totalRows} GR)</span>
+      <span id="ppSelectedSupCount" class="badge badge-ok">${selectedPpSupplierKeysSet.size}/${matched.stats.totalSuppliers} supplier dipilih</span>
+    </div>
+    <div class="menu-preview-toolbar">
+      <input type="text" id="ppSupplierSearch" placeholder="Cari nama supplier..." />
+      <select id="ppSupplierStatusFilter">
+        <option value="ALL">Semua Supplier</option>
+        <option value="READY">Siap PI</option>
+        <option value="MISMATCH">Subtotal Beda</option>
+        <option value="NOT_READY">Ada GR Belum PI / Not in DB</option>
+        <option value="OK">Berhasil / Simulasi OK</option>
+        <option value="FAIL">Gagal / Dilewati</option>
+      </select>
+      <button type="button" id="btnPpSelectAllSup" class="btn btn-outline btn-sm">Pilih Siap PI</button>
+      <button type="button" id="btnPpClearSup" class="btn btn-outline btn-sm">Reset</button>
+    </div>
+    <ul id="ppSupplierListEl" class="menu-preview-list"></ul>
+  `;
+
+  el('ppSupplierSearch').addEventListener('input', renderPpSupplierListOnly);
+  el('ppSupplierStatusFilter').addEventListener('change', renderPpSupplierListOnly);
+  el('btnPpSelectAllSup').addEventListener('click', () => {
+    (lastPpMatchedData?.supplierGroups || []).forEach((g) => {
+      if (g.readyPiNumbers.length > 0) selectedPpSupplierKeysSet.add(g.supplierKey);
+    });
+    renderPpSupplierListOnly();
+  });
+  el('btnPpClearSup').addEventListener('click', () => {
+    selectedPpSupplierKeysSet.clear();
+    renderPpSupplierListOnly();
+  });
+
+  renderPpSupplierListOnly();
+}
+
+function renderSavedPpRuns(runs = []) {
+  const box = el('ppRunsList');
+  if (!box) return;
+  if (!runs || runs.length === 0) {
+    box.innerHTML = '<div class="empty-runs">Belum ada riwayat inject Purchase Payment.</div>';
+    return;
+  }
+
+  box.innerHTML = runs
+    .map((r) => {
+      const timeStr = new Date(r.createdAt).toLocaleString('id-ID');
+      const modeTag = r.dryRun
+        ? '<span class="badge badge-warn">DRY RUN</span>'
+        : r.stopBeforeSave
+        ? '<span class="badge badge-neutral">REVIEW</span>'
+        : r.stoppedByUser
+        ? '<span class="badge badge-warn">STOPPED</span>'
+        : '<span class="badge badge-ok">SAVED</span>';
+      return `
+        <div class="run-card">
+          <div class="run-info">
+            <span class="run-title">
+              ${modeTag} [${escHtml(String(r.profile || 'central').toUpperCase())}] ${escHtml(r.sourceFileName || r.runId)}
+            </span>
+            <span class="run-meta">
+              Tgl: <strong>${escHtml(r.paymentDateYmd || '-')}</strong> &bull;
+              Bank: <strong>${escHtml(r.bankAccount || '-')}</strong> &bull;
+              ${r.savedSuppliers || 0}/${r.totalSuppliers || 0} Supplier
+              ${r.failedSuppliers > 0 ? `&bull; <span class="text-danger">${r.failedSuppliers} gagal</span>` : ''}
+              &bull; ${timeStr}
+            </span>
+          </div>
+          <div class="run-actions">
+            <a class="btn btn-primary btn-sm" href="/api/pp/download/json?runId=${encodeURIComponent(r.runId)}">
+              &#8681; Log JSON
+            </a>
+            <a class="btn btn-secondary btn-sm" href="/api/pp/download/csv?runId=${encodeURIComponent(r.runId)}">
+              &#8681; Audit CSV
+            </a>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function triggerPpInjection(supplierKeysArray, triggerBtn) {
+  const paymentDateYmd = el('ppPaymentDate')?.value || '';
+  if (!paymentDateYmd) {
+    alert('Pilih Tanggal Payment terlebih dahulu!');
+    return;
+  }
+  if (!supplierKeysArray || supplierKeysArray.length === 0) {
+    alert('Pilih minimal 1 supplier pada daftar di atas!');
+    return;
+  }
+
+  const dryRun = el('chkPpDryRun').checked;
+  const stopBeforeSave = el('chkPpStopBeforeSave').checked;
+  const abortOnSubtotalMismatch = el('chkPpAbortSubtotal').checked;
+  const overrideTaxType = el('ppTaxType').value;
+  const overrideEntityCode = el('ppEntityCode').value;
+  const overridePrepareBy = el('ppPrepareBy').value.trim();
+  const overrideBankAccount = el('ppBankAccount').value;
+  const overrideAdditionalInfo = el('ppAdditionalInfo').value.trim();
+
+  if (!dryRun) {
+    const ok = confirm(
+      `Jalankan INJECT PURCHASE PAYMENT ke ESB (${currentProfile.toUpperCase()})?\n\nJumlah Supplier: ${supplierKeysArray.length}\nTanggal Payment: ${paymentDateYmd}\nBank Account: ${overrideBankAccount}\nAdditional Info: ${overrideAdditionalInfo}\nMode: ${stopBeforeSave ? 'Isi Form & Berhenti Sebelum Save (Review Manual)' : 'Auto-Save ke ESB'}`
+    );
+    if (!ok) return;
+  }
+
+  const runAction = async () => {
+    try {
+      await callApi('/api/pp/start', 'POST', {
+        selectedSupplierKeys: supplierKeysArray,
+        paymentDateYmd,
+        overrideTaxType,
+        overrideEntityCode,
+        overridePrepareBy,
+        overrideBankAccount,
+        overrideAdditionalInfo,
+        dryRun,
+        stopBeforeSave,
+        abortOnSubtotalMismatch
+      });
+      await refreshState();
+    } catch (err) {
+      alert(err.message);
+      await refreshState();
+    }
+  };
+
+  if (triggerBtn) {
+    await withButtonLoading(triggerBtn, 'Memulai...', runAction);
+  } else {
+    await runAction();
+  }
+}
+
 function renderState(data) {
   const {
     browser,
@@ -707,7 +1098,9 @@ function renderState(data) {
     soRuntime,
     soSavedRuns,
     menuRuntime,
-    menuSavedRuns
+    menuSavedRuns,
+    ppRuntime,
+    ppSavedRuns
   } = data;
 
   // Shared Browser CDP Status (menyesuaikan mode aktif)
@@ -719,12 +1112,16 @@ function renderState(data) {
         ? tab?.soSessionReady
         : currentMode === 'menu'
         ? tab?.menuSessionReady
+        : currentMode === 'pp'
+        ? tab?.ppSessionReady
         : tab?.sessionReady;
     const modeReason =
       currentMode === 'so'
         ? tab?.soReason
         : currentMode === 'menu'
         ? tab?.menuReason
+        : currentMode === 'pp'
+        ? tab?.ppReason
         : tab?.reason;
 
     if (isModeReady) {
@@ -895,12 +1292,66 @@ function renderState(data) {
 
   renderSavedMenuRuns(menuSavedRuns || []);
 
+  // ==================== RENDER MODE 4: PURCHASE PAYMENT (PP) ====================
+  if (ppRuntime) {
+    const ppRunChanged = isPpRunningNow !== Boolean(ppRuntime.isRunning);
+    isPpRunningNow = Boolean(ppRuntime.isRunning);
+    activeRunningPpSupplier = ppRuntime.currentSupplierName || '';
+    lastPpSupplierStatuses = ppRuntime.supplierStatuses || {};
+
+    renderPpMatchedView(ppRuntime.matchedData, ppRuntime.sourceFileName);
+
+    const ppStatSig = `${isPpRunningNow}|${activeRunningPpSupplier}|${JSON.stringify(lastPpSupplierStatuses)}`;
+    if (ppRunChanged || ppStatSig !== lastPpStatusSignature) {
+      lastPpStatusSignature = ppStatSig;
+      renderPpSupplierListOnly();
+    }
+    updatePpRetryFailedButton();
+
+    const pPct = Number(ppRuntime.percent || 0);
+    el('ppMessage').textContent = ppRuntime.message || 'Siap';
+    el('ppPercent').textContent = `${pPct}%`;
+    el('ppProgressBarFill').style.width = `${pPct}%`;
+    el('ppProgressBarFill').classList.toggle('running', Boolean(ppRuntime.isRunning));
+
+    const st = (ppRuntime.matchedData && ppRuntime.matchedData.stats) || {};
+    el('ppStatTotalSup').textContent = st.totalSuppliers ?? 0;
+    el('ppStatReadyGr').textContent = st.readyCount ?? 0;
+    el('ppStatNotReady').textContent = (st.noPiCount || 0) + (st.notInDbCount || 0);
+    el('ppStatFailed').textContent = ppRuntime.failedCount ?? 0;
+
+    const ppStartBtn = el('btnStartPp');
+    if (ppRuntime.isRunning) {
+      ppStartBtn.disabled = true;
+      ppStartBtn.innerHTML = `<span class="spinner"></span><span>Memproses (${ppRuntime.processedSuppliers}/${ppRuntime.totalSuppliers || '?'})...</span>`;
+    } else if (activeActionCount === 0) {
+      ppStartBtn.disabled = false;
+      ppStartBtn.textContent = 'Inject Semua Supplier Terpilih';
+    }
+    el('btnStopPp').disabled = !ppRuntime.isRunning;
+
+    const ppBadge = el('ppStageBadge');
+    ppBadge.textContent = ppRuntime.isRunning
+      ? ppRuntime.stage
+      : ppRuntime.stage === 'error'
+      ? 'Error'
+      : 'Idle';
+    ppBadge.className = ppRuntime.isRunning
+      ? 'badge badge-warn'
+      : ppRuntime.stage === 'error'
+      ? 'badge badge-err'
+      : 'badge badge-neutral';
+  }
+
+  renderSavedPpRuns(ppSavedRuns || []);
+
   el('topLoadingBar').classList.toggle(
     'hidden',
     activeActionCount === 0 &&
       !runtime.isRunning &&
       !(soRuntime && soRuntime.isRunning) &&
-      !(menuRuntime && menuRuntime.isRunning)
+      !(menuRuntime && menuRuntime.isRunning) &&
+      !(ppRuntime && ppRuntime.isRunning)
   );
 
   // Logs
@@ -949,6 +1400,10 @@ function bindActions() {
   });
   el('tabModeMenu').addEventListener('click', () => {
     switchMode('menu');
+    refreshState();
+  });
+  el('tabModePp').addEventListener('click', () => {
+    switchMode('pp');
     refreshState();
   });
 
@@ -1008,6 +1463,18 @@ function bindActions() {
       try {
         switchMode('menu');
         await callApi('/api/menu-price/goto-page', 'POST');
+        await refreshState();
+      } catch (err) {
+        alert(err.message);
+      }
+    })
+  );
+
+  el('btnGotoPp').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Membuka Page PP...', async () => {
+      try {
+        switchMode('pp');
+        await callApi('/api/pp/goto-page', 'POST');
         await refreshState();
       } catch (err) {
         alert(err.message);
@@ -1177,6 +1644,75 @@ function bindActions() {
     })
   );
 
+  // Mode 4: Purchase Payment (PP) Buttons
+  ['ppPaymentDate', 'ppTaxType', 'ppEntityCode', 'ppPrepareBy'].forEach((id) => {
+    el(id).addEventListener('change', () => {
+      updatePpAutoRulesPreview(true);
+    });
+  });
+  el('ppPrepareBy').addEventListener('input', () => updatePpAutoRulesPreview(false));
+
+  el('ppUploadFile').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setTopLoading(true);
+    try {
+      const isExcel = /\.xlsx?$/i.test(file.name);
+      const payload = {
+        fileName: file.name,
+        paymentDateYmd: el('ppPaymentDate').value || formatLocalYmd(new Date())
+      };
+      if (isExcel) {
+        const buf = await file.arrayBuffer();
+        let bin = '';
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        payload.excelBase64 = btoa(bin);
+      } else {
+        payload.jsonContent = await file.text();
+      }
+
+      const res = await callApi('/api/pp/upload-and-match', 'POST', payload);
+      if (res.matched && res.matched.config) {
+        const cfg = res.matched.config;
+        el('ppTaxType').value = cfg.taxType || 'NON_PPN';
+        el('ppEntityCode').value = cfg.entityCode || 'AJB';
+        el('ppPrepareBy').value = cfg.prepareBy || 'PUTRI';
+        el('ppBankAccount').value = cfg.bankAccount || 'BCA CENTRAL';
+        el('ppAdditionalInfo').value = cfg.additionalInfo || '';
+      }
+      lastPpDataSignature = '';
+      renderPpMatchedView(res.matched, file.name);
+      await refreshState();
+    } catch (err) {
+      alert(`Gagal upload & analisa Purchase Payment: ${err.message}`);
+      e.target.value = '';
+    } finally {
+      setTopLoading(false);
+    }
+  });
+
+  el('btnStartPp').addEventListener('click', (e) => {
+    const keys = Array.from(selectedPpSupplierKeysSet);
+    triggerPpInjection(keys, e.currentTarget);
+  });
+
+  el('btnRetryFailedPp').addEventListener('click', (e) => {
+    const failedKeys = getFailedPpSupplierKeys();
+    if (failedKeys.length === 0) {
+      alert('Tidak ada supplier gagal / beda subtotal untuk di-inject ulang.');
+      return;
+    }
+    triggerPpInjection(failedKeys, e.currentTarget);
+  });
+
+  el('btnStopPp').addEventListener('click', (e) =>
+    withButtonLoading(e.currentTarget, 'Menghentikan...', async () => {
+      await callApi('/api/pp/stop', 'POST').catch(() => {});
+      await refreshState();
+    })
+  );
+
   // ==================== AUTH & TOKEN GENERATOR (GENERAL) ====================
   el('btnRefreshAuth').addEventListener('click', (e) =>
     withButtonLoading(e.currentTarget, 'Memuat...', async () => {
@@ -1315,6 +1851,7 @@ async function loadAuthStatus() {
 switchProfile(currentProfile);
 initSoMonthYearSelectors();
 initDefaultManualDates();
+initPpDefaults();
 renderMenuTemplatePicker();
 bindActions();
 refreshState();

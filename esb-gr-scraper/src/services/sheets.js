@@ -170,6 +170,29 @@ async function authRevokeToken(tokenId) {
   return postToAppsScript({ action: 'auth_revoke_token', token_id: tokenId || '' }, 'outlet');
 }
 
+async function fetchPoFlowRecordsFromDb(scope = 'central') {
+  const s = normalizeProfile(scope);
+  const res = await postToAppsScript(
+    {
+      action: 'dashboard_preview',
+      filters: {
+        scope: s,
+        startDate: '2020-01-01',
+        endDate: '2035-12-31',
+        dateField: 'po',
+        outlet: 'ALL',
+        supplier: 'ALL',
+        stage: 'ALL'
+      }
+    },
+    s
+  );
+  return {
+    scope: s,
+    records: (res && res.data && Array.isArray(res.data.records) ? res.data.records : [])
+  };
+}
+
 module.exports = {
   getEndpointConfig,
   pingEndpoint,
@@ -177,6 +200,7 @@ module.exports = {
   authGetStatus,
   authSaveConfig,
   authGenerateToken,
-  authRevokeToken
+  authRevokeToken,
+  fetchPoFlowRecordsFromDb
 };
 

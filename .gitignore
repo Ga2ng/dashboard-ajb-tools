@@ -29,6 +29,8 @@ esb-gr-scraper/data/so-exports/*
 !esb-gr-scraper/data/so-exports/.gitkeep
 esb-gr-scraper/data/menu-price-logs/*
 !esb-gr-scraper/data/menu-price-logs/.gitkeep
+esb-gr-scraper/data/pp-logs/*
+!esb-gr-scraper/data/pp-logs/.gitkeep
 esb-gr-scraper/data/logs/*.log
 *.log
 npm-debug.log*

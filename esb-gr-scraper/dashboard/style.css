@@ -166,14 +166,20 @@ body {
   max-width: 1200px;
   margin: 0 auto 16px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   background: #e2e8f0;
   padding: 5px;
   border-radius: 10px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 960px) {
+  .mode-switcher {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 600px) {
   .mode-switcher {
     grid-template-columns: 1fr;
   }
@@ -994,6 +1000,27 @@ label.menu-item-check input[type='checkbox'] {
   width: auto;
   padding: 6px 8px;
   font-size: 0.78rem;
+}
+
+/* Mode 4: Purchase Payment Supplier Details */
+.pp-sup-details {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.pp-sup-details summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.pp-gr-mini-list {
+  margin-top: 4px;
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .menu-preview-warn {

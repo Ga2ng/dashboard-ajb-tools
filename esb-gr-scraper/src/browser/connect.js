@@ -9,6 +9,7 @@ const ENV_PATH = path.resolve(__dirname, '../../.env');
 const DEFAULT_REPORT_URL = 'https://erp.esb.co.id/report/report-po-payment';
 const DEFAULT_SO_URL = 'https://erp.esb.co.id/stock-opname';
 const DEFAULT_MENU_URL = 'https://erp.esb.co.id/menu';
+const DEFAULT_PP_URL = 'https://erp.esb.co.id/purchase-payment';
 
 const browserInstances = {
   outlet: null,
@@ -48,6 +49,15 @@ function getMenuUrl(profile = 'outlet') {
     return process.env.ESB_MENU_URL_CENTRAL.trim();
   }
   return (process.env.ESB_MENU_URL || DEFAULT_MENU_URL).trim();
+}
+
+function getPurchasePaymentUrl(profile = 'outlet') {
+  reloadEnv();
+  const p = normalizeProfile(profile);
+  if (p === 'central' && process.env.ESB_PP_URL_CENTRAL) {
+    return process.env.ESB_PP_URL_CENTRAL.trim();
+  }
+  return (process.env.ESB_PP_URL || DEFAULT_PP_URL).trim();
 }
 
 function getCdpUrl(profile = 'outlet') {
@@ -94,6 +104,8 @@ function launchChrome(initialMode = 'po', profile = 'outlet') {
       ? getStockOpnameUrl(p)
       : initialMode === 'menu'
       ? getMenuUrl(p)
+      : initialMode === 'pp'
+      ? getPurchasePaymentUrl(p)
       : getReportUrl(p);
 
   const child = spawn(
@@ -120,26 +132,44 @@ function launchChrome(initialMode = 'po', profile = 'outlet') {
   };
 }
 
+function buildErrorSessionState(url, title, isEsbDomain, loggedIn, msg) {
+  return {
+    url,
+    title,
+    isEsbDomain,
+    loggedIn,
+    onReportPage: false,
+    hasPeriodInput: false,
+    sessionReady: false,
+    onStockOpnamePage: false,
+    hasSoDateInput: false,
+    soSessionReady: false,
+    onMenuPage: false,
+    hasMenuSearchInput: false,
+    menuSessionReady: false,
+    onPpPage: false,
+    hasPpCreateBtn: false,
+    ppSessionReady: false,
+    reason: msg,
+    soReason: msg,
+    menuReason: msg,
+    ppReason: msg
+  };
+}
+
 async function evaluateSessionState(page) {
   try {
     const url = page.url();
     const title = await page.title().catch(() => '');
 
     if (!url || url === 'about:blank' || url.startsWith('chrome://')) {
-      return {
+      return buildErrorSessionState(
         url,
         title,
-        isEsbDomain: false,
-        loggedIn: false,
-        onReportPage: false,
-        hasPeriodInput: false,
-        sessionReady: false,
-        onStockOpnamePage: false,
-        hasSoDateInput: false,
-        soSessionReady: false,
-        reason: 'Tab masih kosong — silakan buka & login ke https://erp.esb.co.id',
-        soReason: 'Tab masih kosong — silakan buka & login ke https://erp.esb.co.id/stock-opname'
-      };
+        false,
+        false,
+        'Tab masih kosong — silakan buka & login ke https://erp.esb.co.id'
+      );
     }
 
     const lowerUrl = url.toLowerCase();
@@ -149,6 +179,8 @@ async function evaluateSessionState(page) {
       lowerUrl.includes('/stock-opname') && !lowerUrl.includes('/stock-opname/view');
     const onMenuPage =
       /\/menu(\/index|\?|$|#)/.test(lowerUrl) && !lowerUrl.includes('/menu/update');
+    const onPpPage =
+      lowerUrl.includes('/purchase-payment') && !lowerUrl.includes('/purchase-payment/view');
 
     const loginSelectors = settings.selectors?.loginIndicators || ["input[type='password']"];
     let hasLoginForm = false;
@@ -167,37 +199,23 @@ async function evaluateSessionState(page) {
     const loggedIn = isEsbDomain && !hasLoginForm && !isLoginUrl;
 
     if (!isEsbDomain) {
-      return {
+      return buildErrorSessionState(
         url,
         title,
-        isEsbDomain: false,
-        loggedIn: false,
-        onReportPage: false,
-        hasPeriodInput: false,
-        sessionReady: false,
-        onStockOpnamePage: false,
-        hasSoDateInput: false,
-        soSessionReady: false,
-        reason: 'Tab aktif bukan erp.esb.co.id — silakan buka & login ESB terlebih dahulu',
-        soReason: 'Tab aktif bukan erp.esb.co.id — silakan buka & login ESB terlebih dahulu'
-      };
+        false,
+        false,
+        'Tab aktif bukan erp.esb.co.id — silakan buka & login ESB terlebih dahulu'
+      );
     }
 
     if (!loggedIn) {
-      return {
+      return buildErrorSessionState(
         url,
         title,
-        isEsbDomain: true,
-        loggedIn: false,
-        onReportPage: false,
-        hasPeriodInput: false,
-        sessionReady: false,
-        onStockOpnamePage: false,
-        hasSoDateInput: false,
-        soSessionReady: false,
-        reason: 'Belum login ESB — silakan login manual di Chrome terlebih dahulu',
-        soReason: 'Belum login ESB — silakan login manual di Chrome terlebih dahulu'
-      };
+        true,
+        false,
+        'Belum login ESB — silakan login manual di Chrome terlebih dahulu'
+      );
     }
 
     const periodSel = settings.selectors?.periodInput || '#popaymentreport-reportdate';
@@ -211,6 +229,11 @@ async function evaluateSessionState(page) {
     const hasMenuSearchInput =
       onMenuPage &&
       (await page.locator('#msmenu-menuname').count().catch(() => 0)) > 0;
+
+    const hasPpCreateBtn =
+      onPpPage &&
+      ((await page.locator('#btn-toolbar-create').count().catch(() => 0)) > 0 ||
+        lowerUrl.includes('/purchase-payment/create'));
 
     const poReason = !onReportPage
       ? 'Sudah login ESB, namun belum di halaman /report/report-po-payment. Klik "Ke Page Purchase Flow".'
@@ -230,6 +253,12 @@ async function evaluateSessionState(page) {
       ? 'Siap! Sudah login & berada di halaman ESB Menu (/menu)'
       : 'Berada di /menu tetapi input pencarian #msmenu-menuname belum terlihat';
 
+    const ppReason = !onPpPage
+      ? 'Sudah login ESB, namun belum di halaman /purchase-payment. Klik "Ke Page Purchase Payment".'
+      : hasPpCreateBtn
+      ? 'Siap! Sudah login & berada di halaman Purchase Payment (/purchase-payment)'
+      : 'Berada di /purchase-payment tetapi tombol Create (#btn-toolbar-create) belum terlihat';
+
     return {
       url,
       title,
@@ -244,129 +273,121 @@ async function evaluateSessionState(page) {
       onMenuPage,
       hasMenuSearchInput,
       menuSessionReady: onMenuPage && hasMenuSearchInput,
+      onPpPage,
+      hasPpCreateBtn,
+      ppSessionReady: onPpPage && hasPpCreateBtn,
       reason: poReason,
       soReason,
-      menuReason
+      menuReason,
+      ppReason
     };
   } catch (err) {
-    return {
-      url: '',
-      title: '',
-      isEsbDomain: false,
-      loggedIn: false,
-      onReportPage: false,
-      hasPeriodInput: false,
-      sessionReady: false,
-      onStockOpnamePage: false,
-      hasSoDateInput: false,
-      soSessionReady: false,
-      reason: `Gagal memeriksa halaman: ${err.message}`,
-      soReason: `Gagal memeriksa halaman: ${err.message}`
-    };
+    return buildErrorSessionState('', '', false, false, `Gagal memeriksa halaman: ${err.message}`);
   }
+}
+
+function isPageMatchesMode(urlStr, mode) {
+  const u = String(urlStr || '').toLowerCase();
+  if (mode === 'pp') {
+    return u.includes('/purchase-payment') && !u.includes('/purchase-payment/view');
+  }
+  if (mode === 'menu') {
+    return /\/menu(\/index|\?|$|#)/.test(u) && !u.includes('/menu/update');
+  }
+  if (mode === 'so') {
+    return u.includes('/stock-opname') && !u.includes('/stock-opname/view');
+  }
+  if (mode === 'po') {
+    return u.includes('/report/report-po-payment');
+  }
+  return false;
 }
 
 function pickBestPage(contexts, preferMode = null) {
   const allPages = [];
   for (const ctx of contexts) {
     for (const p of ctx.pages()) {
-      allPages.push(p);
+      try {
+        if (!p.isClosed()) allPages.push(p);
+      } catch (_) {}
     }
   }
   if (allPages.length === 0) return { allPages, selected: null };
 
-  if (preferMode === 'menu') {
-    const menuPage = allPages.find((p) => {
-      const u = p.url().toLowerCase();
-      return /\/menu(\/index|\?|$|#)/.test(u);
-    });
-    if (menuPage) return { allPages, selected: menuPage };
+  // 1. Prioritas tertinggi: tab yang URL-nya persis cocok dengan mode yang sedang aktif
+  if (preferMode) {
+    const modeMatch = allPages.find((p) => isPageMatchesMode(p.url(), preferMode));
+    if (modeMatch) return { allPages, selected: modeMatch };
   }
 
-  if (preferMode === 'so') {
-    const soPage = allPages.find((p) => {
-      const u = p.url().toLowerCase();
-      return u.includes('/stock-opname') && !u.includes('/stock-opname/view');
-    });
-    if (soPage) return { allPages, selected: soPage };
+  // 2. Prioritas kedua: tab ESB erp.esb.co.id yang sedang terbuka (ambil yang paling akhir dibuka / aktif)
+  const esbPages = allPages.filter((p) => p.url().toLowerCase().includes('erp.esb.co.id'));
+  if (esbPages.length > 0) {
+    return { allPages, selected: esbPages[esbPages.length - 1] };
   }
 
-  if (preferMode === 'po') {
-    const poPage = allPages.find((p) =>
-      p.url().toLowerCase().includes('/report/report-po-payment')
-    );
-    if (poPage) return { allPages, selected: poPage };
-  }
-
-  const exactTarget = allPages.find((p) => {
-    const u = p.url().toLowerCase();
-    return (
-      u.includes('/report/report-po-payment') ||
-      (u.includes('/stock-opname') && !u.includes('/stock-opname/view'))
-    );
-  });
-  if (exactTarget) return { allPages, selected: exactTarget };
-
-  const esbPage = allPages.find((p) => p.url().toLowerCase().includes('erp.esb.co.id'));
-  if (esbPage) return { allPages, selected: esbPage };
-
+  // 3. Fallback: tab non-blank pertama
   const nonBlank = allPages.find(
     (p) => p.url() && p.url() !== 'about:blank' && !p.url().startsWith('chrome://')
   );
   return { allPages, selected: nonBlank || allPages[0] };
 }
 
-async function connectBrowser(profile = 'outlet') {
+async function ensureConnected(profile = 'outlet') {
   const p = normalizeProfile(profile);
-  const cdpUrl = getCdpUrl(p);
-
   if (browserInstances[p] && browserInstances[p].isConnected()) {
-    return getBrowserStatus(p);
+    return browserInstances[p];
   }
-
+  const cdpUrl = getCdpUrl(p);
   const instance = await chromium.connectOverCDP(cdpUrl, { timeout: 8000 });
   instance.on('disconnected', () => {
     browserInstances[p] = null;
   });
   browserInstances[p] = instance;
+  return instance;
+}
 
-  return getBrowserStatus(p);
+async function connectBrowser(profile = 'outlet', preferMode = null) {
+  const p = normalizeProfile(profile);
+  await ensureConnected(p);
+  return getBrowserStatus(p, preferMode);
+}
+
+async function navigateToModeUrl(mode, targetUrl, profile = 'outlet') {
+  const p = normalizeProfile(profile);
+  // Auto-connect CDP jika belum terhubung agar tombol "Ke Page ..." langsung jalan 1 klik
+  await ensureConnected(p);
+  const page = getActivePage(mode, p);
+  await page.bringToFront().catch(() => {});
+
+  const currentUrl = String(page.url() || '').toLowerCase();
+  const alreadyOnMode = isPageMatchesMode(currentUrl, mode);
+
+  if (!alreadyOnMode) {
+    await page.goto(targetUrl, {
+      waitUntil: 'domcontentloaded',
+      timeout: settings.pageTimeoutMs || 45000
+    });
+    await page.waitForTimeout(500);
+  }
+  await page.bringToFront().catch(() => {});
+  return evaluateSessionState(page);
 }
 
 async function navigateToReportPage(profile = 'outlet') {
-  const p = normalizeProfile(profile);
-  const page = getActivePage('po', p);
-  const targetUrl = getReportUrl(p);
-  await page.goto(targetUrl, {
-    waitUntil: 'domcontentloaded',
-    timeout: settings.pageTimeoutMs || 45000
-  });
-  await page.bringToFront().catch(() => {});
-  return evaluateSessionState(page);
+  return navigateToModeUrl('po', getReportUrl(profile), profile);
 }
 
 async function navigateToStockOpnamePage(profile = 'outlet') {
-  const p = normalizeProfile(profile);
-  const page = getActivePage('so', p);
-  const targetUrl = getStockOpnameUrl(p);
-  await page.goto(targetUrl, {
-    waitUntil: 'domcontentloaded',
-    timeout: settings.pageTimeoutMs || 45000
-  });
-  await page.bringToFront().catch(() => {});
-  return evaluateSessionState(page);
+  return navigateToModeUrl('so', getStockOpnameUrl(profile), profile);
 }
 
 async function navigateToMenuPage(profile = 'outlet') {
-  const p = normalizeProfile(profile);
-  const page = getActivePage('menu', p);
-  const targetUrl = getMenuUrl(p);
-  await page.goto(targetUrl, {
-    waitUntil: 'domcontentloaded',
-    timeout: settings.pageTimeoutMs || 45000
-  });
-  await page.bringToFront().catch(() => {});
-  return evaluateSessionState(page);
+  return navigateToModeUrl('menu', getMenuUrl(profile), profile);
+}
+
+async function navigateToPurchasePaymentPage(profile = 'outlet') {
+  return navigateToModeUrl('pp', getPurchasePaymentUrl(profile), profile);
 }
 
 async function disconnectBrowser(profile = 'outlet') {
@@ -380,7 +401,7 @@ async function disconnectBrowser(profile = 'outlet') {
   return { connected: false, profile: p };
 }
 
-async function getBrowserStatus(profile = 'outlet') {
+async function getBrowserStatus(profile = 'outlet', preferMode = null) {
   const p = normalizeProfile(profile);
   const cdpUrl = getCdpUrl(p);
   const instance = browserInstances[p];
@@ -392,13 +413,15 @@ async function getBrowserStatus(profile = 'outlet') {
       cdpUrl,
       reportUrl: getReportUrl(p),
       stockOpnameUrl: getStockOpnameUrl(p),
+      menuUrl: getMenuUrl(p),
+      ppUrl: getPurchasePaymentUrl(p),
       tabCount: 0,
       activeTab: null
     };
   }
 
   const contexts = instance.contexts();
-  const { allPages, selected } = pickBestPage(contexts);
+  const { allPages, selected } = pickBestPage(contexts, preferMode);
   const activeTab = selected ? await evaluateSessionState(selected) : null;
 
   return {
@@ -407,6 +430,8 @@ async function getBrowserStatus(profile = 'outlet') {
     cdpUrl,
     reportUrl: getReportUrl(p),
     stockOpnameUrl: getStockOpnameUrl(p),
+    menuUrl: getMenuUrl(p),
+    ppUrl: getPurchasePaymentUrl(p),
     tabCount: allPages.length,
     activeTab
   };
@@ -437,9 +462,11 @@ module.exports = {
   navigateToReportPage,
   navigateToStockOpnamePage,
   navigateToMenuPage,
+  navigateToPurchasePaymentPage,
   evaluateSessionState,
   getReportUrl,
   getStockOpnameUrl,
   getMenuUrl,
+  getPurchasePaymentUrl,
   getCdpUrl
 };
