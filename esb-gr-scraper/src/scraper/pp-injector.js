@@ -840,17 +840,68 @@ async function fillCreatePurchasePaymentForm(createPage, { group, paymentDateYmd
   await selectPiBtn.click();
   await createPage.waitForTimeout(1200);
 
-  // 4. Pilih Bank Account di section "Purchase Payment Account" (Select2 -> ketik KODE COA saja -> Enter -> verifikasi)
+  // 4. Pilih Bank Account di section "Purchase Payment Account" (dynamic Select2 ID, TANPA hardcode -nc-!)
   // JANGAN menyentuh input Bank Fee Amount!
-  const bankSelContainer = createPage
-    .locator(
-      'span[aria-labelledby*="purchasePaymentAccountsInputcoaNo"], #select2-TrPurchasePaymentHeadFormpurchasePaymentAccountsInputcoaNo-nc-container'
-    )
-    .first();
+  const coaSearchCode = String(group.bankAccount || '').split('-')[0].trim() || group.bankAccount;
 
-  if ((await bankSelContainer.count()) > 0) {
-    // Ambil kode COA saja untuk diketik di search Select2 (misal "1 1 02 01" dari "1 1 02 01 - BCACENTRAL")
-    const coaSearchCode = String(group.bankAccount || '').split('-')[0].trim() || group.bankAccount;
+  // Langkah 4A: Cek apakah <select> COA sudah punya daftar <option> statis -> langsung set via jQuery Select2
+  const directSelectRes = await createPage.evaluate(
+    ({ fullTarget, coaCode }) => {
+      const norm = (s) => String(s || '').toUpperCase().replace(/\s+/g, '');
+      const codeNorm = norm(coaCode);
+      const fullNorm = norm(fullTarget);
+
+      // Cari <select> COA di dalam panel Purchase Payment Account (atau seluruh form)
+      const headings = Array.from(document.querySelectorAll('.panel-heading'));
+      const accHeading = headings.find((h) =>
+        String(h.textContent || '').toUpperCase().includes('PURCHASE PAYMENT ACCOUNT')
+      );
+      const root = (accHeading && accHeading.closest('.panel')) || document;
+      const selects = Array.from(
+        root.querySelectorAll('select[name*="coaNo" i], select[id*="coaNo" i], select')
+      );
+
+      for (const sel of selects) {
+        const opts = Array.from(sel.options || []);
+        const match =
+          opts.find((o) => o.value && norm(o.textContent).includes(fullNorm)) ||
+          opts.find((o) => o.value && norm(o.textContent).includes(codeNorm));
+        if (match) {
+          sel.value = match.value;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          if (window.jQuery) {
+            try {
+              window.jQuery(sel).val(match.value).trigger('change');
+            } catch (_) {}
+          }
+          const rendered =
+            root.querySelector('.select2-selection__rendered[id*="coaNo" i]') ||
+            root.querySelector('.select2-selection__rendered');
+          return {
+            selected: true,
+            method: 'direct_select',
+            value: match.value,
+            text: String(match.textContent || '').trim(),
+            rendered: rendered ? String(rendered.textContent || '').trim() : ''
+          };
+        }
+      }
+      return { selected: false, selectCount: selects.length };
+    },
+    { fullTarget: group.bankAccount, coaCode: coaSearchCode }
+  );
+
+  if (!directSelectRes.selected) {
+    // Langkah 4B: Fallback AJAX Select2 — klik container dinamis (tanpa hardcode -nc-), ketik kode COA, tunggu hasil, klik/Enter
+    const bankSelContainer = createPage
+      .locator(
+        'span.select2-selection[aria-labelledby*="coaNo" i], .select2-selection__rendered[id*="coaNo" i]'
+      )
+      .first();
+
+    if ((await bankSelContainer.count()) === 0) {
+      throw new Error('Dropdown Select2 Bank Account (coaNo) tidak ditemukan di halaman Create PP.');
+    }
 
     await bankSelContainer.scrollIntoViewIfNeeded().catch(() => {});
     await bankSelContainer.click();
@@ -860,12 +911,11 @@ async function fillCreatePurchasePaymentForm(createPage, { group, paymentDateYmd
     if ((await s2Search.count()) > 0 && (await s2Search.isVisible().catch(() => false))) {
       await s2Search.fill('');
       await s2Search.type(coaSearchCode, { delay: 30 });
-      await createPage.waitForTimeout(700);
+      await createPage.waitForTimeout(900);
       await s2Search.press('Enter').catch(() => {});
       await createPage.waitForTimeout(500);
     }
 
-    // Fallback klik opsi pertama yang mengandung kode COA jika dropdown masih terbuka
     const renderedNow = await createPage.evaluate((coaCode) => {
       const norm = (s) => String(s || '').toUpperCase().replace(/\s+/g, '');
       const codeNorm = norm(coaCode);
@@ -873,13 +923,20 @@ async function fillCreatePurchasePaymentForm(createPage, { group, paymentDateYmd
       if (openOpts.length > 0) {
         const match =
           openOpts.find((o) => norm(o.textContent).includes(codeNorm)) ||
-          openOpts.find((o) => !o.classList.contains('select2-results__option--disabled') && !String(o.textContent || '').includes('Select'));
+          openOpts.find(
+            (o) =>
+              !o.classList.contains('select2-results__option--disabled') &&
+              !String(o.textContent || '').toLowerCase().includes('select') &&
+              !String(o.textContent || '').toLowerCase().includes('searching')
+          );
         if (match) {
           match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
           match.click();
         }
       }
-      const rendered = document.querySelector('#select2-TrPurchasePaymentHeadFormpurchasePaymentAccountsInputcoaNo-nc-container');
+      const rendered =
+        document.querySelector('.select2-selection__rendered[id*="coaNo" i]') ||
+        document.querySelector('span[aria-labelledby*="coaNo" i] .select2-selection__rendered');
       return rendered ? String(rendered.textContent || '').trim() : '';
     }, coaSearchCode);
 
@@ -888,8 +945,8 @@ async function fillCreatePurchasePaymentForm(createPage, { group, paymentDateYmd
         `Bank Account COA "${coaSearchCode}" gagal terpilih di Select2 Purchase Payment Account (terbaca: "${renderedNow || '-'}").`
       );
     }
-    await createPage.waitForTimeout(500);
   }
+  await createPage.waitForTimeout(500);
 
   // 5. Isi Additional Information (#additionalInfo)
   const addInfoLoc = createPage.locator('#additionalInfo').first();
