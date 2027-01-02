@@ -160,17 +160,18 @@
       const rowNum = dataStartRow + idx;
       const isShopee = Boolean(r.is_online_shop || r.category === 'SHOPEE');
       const isPetty = Boolean(r.is_pettycash_other || r.category === 'PETTYCASH');
+      const isDel = Boolean(r.is_deleted || r.flow_stage === 'DELETED');
       const catLabel = isShopee ? 'SHOPEE (ONLINE SHOP)' : isPetty ? 'PETTYCASH' : 'Regular';
       const row = ws.getRow(rowNum);
       row.values = [
         idx + 1,
-        r.po_number || '',
+        isDel ? `${r.po_number || ''} (DELETED)` : r.po_number || '',
         r.po_date || '',
         r.branch_name || '',
         r.supplier_name || '',
         catLabel,
         Number(r.po_total || 0),
-        r.flow_stage || 'PO',
+        isDel ? 'DELETED' : r.flow_stage || 'PO',
         r.has_gr ? 'Completed' : 'Pending GR',
         r.gr_number || '-',
         r.gr_date || '-',
@@ -186,7 +187,7 @@
       ];
       row.height = 20;
 
-      const baseBg = idx % 2 === 1 ? EX_COLORS.zebra : EX_COLORS.white;
+      const baseBg = isDel ? EX_COLORS.errBg : idx % 2 === 1 ? EX_COLORS.zebra : EX_COLORS.white;
       row.eachCell((cell, colNum) => {
         cell.font = { name: 'Calibri', size: 9.5, color: { argb: EX_COLORS.text } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: baseBg } };
@@ -249,7 +250,7 @@
       '',
       '',
       '',
-      rows.length > 0 ? { formula: `SUM(G${dataStartRow}:G${totalRowNum - 1})` } : 0,
+      rows.length > 0 ? { formula: `SUMIF(H${dataStartRow}:H${totalRowNum - 1},"<>DELETED",G${dataStartRow}:G${totalRowNum - 1})` } : 0,
       '',
       '',
       '',
@@ -316,7 +317,7 @@
 
     // ==================== TAB 1: RINGKASAN_LAPORAN ====================
     const wsSum = wb.addWorksheet('RINGKASAN_LAPORAN');
-    const sumCols = 12;
+    const sumCols = 11;
     exStyleBannerRow(
       wsSum,
       1,
@@ -325,12 +326,20 @@
       bannerColor
     );
 
+    const activeRows = rows.filter((r) => !(r.is_deleted || r.flow_stage === 'DELETED'));
+    const deletedRows = rows.filter((r) => r.is_deleted || r.flow_stage === 'DELETED');
+
     const dateBasisLabel = filters.dateField === 'gr' ? 'Periode Tanggal GR' : 'Periode Tanggal PO';
     const metaPairs = [
       [dateBasisLabel, `${filters.startDate} s/d ${filters.endDate}`, 'Update Data Terakhir', ov.lastSyncAt || '-'],
       ['Filter Outlet / Branch', filters.outlet === 'ALL' ? 'Semua' : filters.outlet, 'Waktu Export', exNowWibLabel()],
       ['Filter Status', filters.stage || 'ALL', 'Filter Supplier', filters.supplier === 'ALL' ? 'Semua' : filters.supplier],
-      ['Kata Kunci Pencarian', searchQuery || '(Tidak ada)', 'Jumlah PO Ditampilkan', `${rows.length} Dokumen PO`]
+      [
+        'Kata Kunci Pencarian',
+        searchQuery || '(Tidak ada)',
+        'Jumlah PO Aktif / Deleted',
+        `${activeRows.length} PO Aktif` + (deletedRows.length > 0 ? ` (${deletedRows.length} Deleted di ESB)` : '')
+      ]
     ];
     metaPairs.forEach((pair, idx) => {
       const r = wsSum.getRow(idx + 2);
@@ -340,7 +349,7 @@
       wsSum.mergeCells(idx + 2, 2, idx + 2, 5);
       r.getCell(6).value = pair[2];
       r.getCell(7).value = pair[3];
-      wsSum.mergeCells(idx + 2, 7, idx + 2, 12);
+      wsSum.mergeCells(idx + 2, 7, idx + 2, sumCols);
 
       [1, 6].forEach((ci) => {
         r.getCell(ci).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: EX_COLORS.muted } };
@@ -354,7 +363,7 @@
       }
     });
 
-    // KPI Summary Table (Rows 7..13)
+    // KPI Summary Table (Rows 7..15) — tanpa baris Total Petty Cash / Online Shop Shopee
     const kpiTitleRow = 7;
     wsSum.mergeCells(kpiTitleRow, 1, kpiTitleRow, 6);
     wsSum.getCell(kpiTitleRow, 1).value = 'RINGKASAN PROGRES TAHAPAN DOKUMEN (FILTER AKTIF)';
@@ -372,27 +381,36 @@
       kpiHdr.getCell(c).alignment = { vertical: 'middle', horizontal: c >= 2 && c <= 5 ? 'right' : 'left' };
     }
 
-    const totalFiltered = rows.length;
-    const fPoNom = rows.reduce((s, r) => s + Number(r.po_total || 0), 0);
-    const fGr = rows.filter((r) => r.has_gr);
-    const fPi = rows.filter((r) => r.has_pi);
-    const fPp = rows.filter((r) => r.has_pp);
-    const fRp = rows.filter((r) => r.has_rp);
-    const fShopee = rows.filter((r) => r.is_online_shop || r.category === 'SHOPEE');
-    const fPetty = rows.filter((r) => r.is_pettycash_other || r.category === 'PETTYCASH');
-    const fReg = rows.filter((r) => !r.is_online_shop && !r.is_pettycash_other && r.category !== 'SHOPEE' && r.category !== 'PETTYCASH');
+    const totalFiltered = activeRows.length;
+    const fPoNom = activeRows.reduce((s, r) => s + Number(r.po_total || 0), 0);
+    const fGr = activeRows.filter((r) => r.has_gr);
+    const fPi = activeRows.filter((r) => r.has_pi);
+    const fPp = activeRows.filter((r) => r.has_pp);
+    const fRp = activeRows.filter((r) => r.has_rp);
+    const fPetty = activeRows.filter((r) => r.is_pettycash_other || r.category === 'PETTYCASH');
+    const fReg = activeRows.filter((r) => !r.is_online_shop && !r.is_pettycash_other && r.category !== 'SHOPEE' && r.category !== 'PETTYCASH');
     const pctOf = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
 
     const kpiRowsData = [
-      ['1. Total PO', totalFiltered, 0, 100, fPoNom, 'Total dokumen PO sesuai filter', EX_COLORS.white],
+      ['1. Total PO Aktif', totalFiltered, 0, 100, fPoNom, 'Total dokumen PO aktif sesuai filter', EX_COLORS.white],
       ['2. GR (Goods Receipt)', fGr.length, totalFiltered - fGr.length, pctOf(fGr.length, totalFiltered), fGr.reduce((s, r) => s + Number(r.po_total || 0), 0), 'Barang diterima', EX_COLORS.grBg],
       ['3. PI (Purchase Invoice)', fPi.length, totalFiltered - fPi.length, pctOf(fPi.length, totalFiltered), fPi.reduce((s, r) => s + Number(r.po_total || 0), 0), 'Invoice tercatat', EX_COLORS.piBg],
       ['4. PP (Purchase Payment)', fPp.length, totalFiltered - fPp.length, pctOf(fPp.length, totalFiltered), fPp.reduce((s, r) => s + Number(r.po_total || 0), 0), 'Pengajuan pembayaran', EX_COLORS.ppBg],
       ['5. Release Payment (RP)', fRp.length, totalFiltered - fRp.length, pctOf(fRp.length, totalFiltered), fRp.reduce((s, r) => s + Number(r.po_total || 0), 0), 'Pembayaran dirilis', EX_COLORS.rpBg],
-      ['Kategori: Online Shop (SHOPEE)', fShopee.length, '-', pctOf(fShopee.reduce((s, r) => s + Number(r.po_total || 0), 0), fPoNom), fShopee.reduce((s, r) => s + Number(r.po_total || 0), 0), '% dari total nominal PO', EX_COLORS.pcBg],
       ['Kategori: Pettycash Suppliers', fPetty.length, '-', pctOf(fPetty.reduce((s, r) => s + Number(r.po_total || 0), 0), fPoNom), fPetty.reduce((s, r) => s + Number(r.po_total || 0), 0), '% dari total nominal PO', EX_COLORS.warnBg],
       ['Kategori: Regular Suppliers', fReg.length, '-', pctOf(fReg.reduce((s, r) => s + Number(r.po_total || 0), 0), fPoNom), fReg.reduce((s, r) => s + Number(r.po_total || 0), 0), '% dari total nominal PO', EX_COLORS.neutralBg]
     ];
+    if (deletedRows.length > 0) {
+      kpiRowsData.push([
+        'Deleted in ESB (DELETED)',
+        deletedRows.length,
+        '-',
+        0,
+        deletedRows.reduce((s, r) => s + Number(r.po_total || 0), 0),
+        'Sudah tidak ada di ESB (tidak masuk total aktif)',
+        EX_COLORS.errBg
+      ]);
+    }
 
     kpiRowsData.forEach((kr, i) => {
       const r = wsSum.getRow(9 + i);
@@ -409,15 +427,15 @@
       r.getCell(5).numFmt = '"Rp "#,##0';
     });
 
-    // Outlet/Branch Summary Table on Tab 1 (starting Row 18 karena KPI sekarang 8 baris)
-    const outTitleRow = 18;
+    // Outlet/Branch Summary Table on Tab 1 (tanpa kolom Online Shop Shopee)
+    const outTitleRow = 9 + kpiRowsData.length + 1;
     wsSum.mergeCells(outTitleRow, 1, outTitleRow, sumCols);
     wsSum.getCell(outTitleRow, 1).value = `REKAP PROGRES PER ${scopeUpper === 'CENTRAL' ? 'BRANCH CENTRAL' : 'OUTLET'}`;
     wsSum.getCell(outTitleRow, 1).font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: EX_COLORS.white } };
     wsSum.getCell(outTitleRow, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EX_COLORS.slateHeader } };
     wsSum.getRow(outTitleRow).height = 22;
 
-    const outHdr = wsSum.getRow(19);
+    const outHdr = wsSum.getRow(outTitleRow + 1);
     outHdr.values = [
       'No',
       'Outlet / Branch',
@@ -429,8 +447,7 @@
       'Pending PI',
       'PP Done',
       'RP Done',
-      'Pending RP',
-      'Online Shop Shopee (Rp)'
+      'Pending RP'
     ];
     outHdr.height = 22;
     outHdr.eachCell((cell, c) => {
@@ -441,7 +458,7 @@
     });
 
     const outletsList = data.outletProgress || [];
-    const outDataStart = 20;
+    const outDataStart = outTitleRow + 2;
     outletsList.forEach((o, idx) => {
       const r = wsSum.getRow(outDataStart + idx);
       r.height = 19;
@@ -456,8 +473,7 @@
         o.belum_pi,
         o.sudah_pp,
         o.sudah_rp,
-        o.belum_rp,
-        Math.round(o.pettycash_nominal || 0)
+        o.belum_rp
       ];
       const bg = idx % 2 === 1 ? EX_COLORS.zebra : EX_COLORS.white;
       r.eachCell((cell, c) => {
@@ -468,7 +484,6 @@
       });
       r.getCell(2).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: EX_COLORS.text } };
       r.getCell(4).numFmt = '"Rp "#,##0';
-      r.getCell(12).numFmt = '"Rp "#,##0';
       if (o.belum_gr > 0) {
         r.getCell(6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EX_COLORS.errBg } };
         r.getCell(6).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: EX_COLORS.errText } };
@@ -476,9 +491,6 @@
       if (o.belum_pi > 0) {
         r.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EX_COLORS.warnBg } };
         r.getCell(8).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: EX_COLORS.warnText } };
-      }
-      if (o.pettycash_nominal > 0) {
-        r.getCell(12).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: EX_COLORS.pcText } };
       }
     });
 
@@ -497,8 +509,7 @@
         { formula: `SUM(H${outDataStart}:H${outTotRowNum - 1})` },
         { formula: `SUM(I${outDataStart}:I${outTotRowNum - 1})` },
         { formula: `SUM(J${outDataStart}:J${outTotRowNum - 1})` },
-        { formula: `SUM(K${outDataStart}:K${outTotRowNum - 1})` },
-        { formula: `SUM(L${outDataStart}:L${outTotRowNum - 1})` }
+        { formula: `SUM(K${outDataStart}:K${outTotRowNum - 1})` }
       ];
       tr.eachCell((cell, c) => {
         cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: EX_COLORS.navy } };
@@ -507,10 +518,9 @@
         cell.alignment = { vertical: 'middle', horizontal: c >= 3 ? 'right' : 'left' };
       });
       tr.getCell(4).numFmt = '"Rp "#,##0';
-      tr.getCell(12).numFmt = '"Rp "#,##0';
     }
 
-    const sumWidths = [24, 28, 12, 18, 12, 13, 12, 13, 11, 11, 13, 20];
+    const sumWidths = [24, 28, 12, 18, 12, 13, 12, 13, 11, 11, 13];
     sumWidths.forEach((w, i) => (wsSum.getColumn(i + 1).width = w));
     exApplyPrintSetup(wsSum, null);
 
@@ -562,11 +572,11 @@
       bannerColor
     );
 
-    // Metadata & KPI Strip (Rows 2..8) siap cetak 1 halaman utuh bersama tabel
+    // Metadata & KPI Strip (Rows 2..4) siap cetak 1 halaman utuh bersama tabel (tanpa Pettycash Shopee)
     const outDateLabel = filters.dateField === 'gr' ? 'Periode Tanggal GR' : 'Periode Tanggal PO';
     const infoRows = [
-      ['Outlet / Branch', branchName, 'Total PO', ov.totalPo || 0, 'Total Nominal PO', Math.round(ov.poNominal || 0), 'Pettycash Shopee (PO)', pc.totalPo || 0],
-      [outDateLabel, `${filters.startDate} s/d ${filters.endDate}`, 'GR Completed / Pending', `${ov.sudahGr || 0} / ${ov.belumGr || 0} (${ov.grPct || 0}%)`, 'PI Completed / Pending', `${ov.sudahPi || 0} / ${ov.belumPi || 0} (${ov.piPct || 0}%)`, 'Pettycash Nominal', Math.round(pc.nominal || 0)],
+      ['Outlet / Branch', branchName, 'Total PO Aktif', ov.totalPo || 0, 'Total Nominal PO', Math.round(ov.poNominal || 0), 'PO Deleted (ESB)', ov.deletedPo || 0],
+      [outDateLabel, `${filters.startDate} s/d ${filters.endDate}`, 'GR Completed / Pending', `${ov.sudahGr || 0} / ${ov.belumGr || 0} (${ov.grPct || 0}%)`, 'PI Completed / Pending', `${ov.sudahPi || 0} / ${ov.belumPi || 0} (${ov.piPct || 0}%)`, 'Update Terakhir', ov.lastSyncAt || '-'],
       ['Filter Status / Supplier', `${filters.stage || 'ALL'} / ${filters.supplier || 'ALL'}`, 'PP Completed / Pending', `${ov.sudahPp || 0} / ${ov.belumPp || 0} (${ov.ppPct || 0}%)`, 'Release Done / Pending', `${ov.sudahRp || 0} / ${ov.belumRp || 0} (${ov.rpPct || 0}%)`, 'Waktu Cetak', exNowWibLabel()]
     ];
 
@@ -609,10 +619,6 @@
         };
       });
       if (idx === 0) r.getCell(13).numFmt = '"Rp "#,##0';
-      if (idx === 1) {
-        r.getCell(18).numFmt = '"Rp "#,##0';
-        r.getCell(18).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: EX_COLORS.pcText } };
-      }
       for (let c = 1; c <= 20; c++) r.getCell(c).border = EX_THIN_BORDER;
     });
 

@@ -725,13 +725,14 @@
             `
             : `<div class="po-detail-empty">Detail item belum tersimpan untuk PO ini (tarik / sync ulang periode ini agar detail item produk terisi otomatis).</div>`;
 
+        const isDel = Boolean(r.is_deleted || r.flow_stage === 'DELETED');
         return `
-          <tr class="po-summary-row" data-detail-id="${detailId}" title="Klik untuk melihat / menutup detail item PO">
+          <tr class="po-summary-row ${isDel ? 'row-deleted' : ''}" data-detail-id="${detailId}" title="Klik untuk melihat / menutup detail item PO">
             <td>
               <div class="po-num-cell">
                 <span class="po-chevron">&#9656;</span>
                 <div>
-                  <span class="doc-primary">${r.po_number}</span>
+                  <span class="doc-primary ${isDel ? 'po-num-deleted' : ''}">${r.po_number}</span>${isDel ? '<span class="deleted-badge">(DELETED)</span>' : ''}
                   <span class="doc-sub">${r.po_date}</span>
                   ${items.length > 0 ? `<span class="po-item-count-pill">${items.length} item</span>` : ''}
                 </div>
@@ -750,12 +751,16 @@
             </td>
             <td class="num"><strong>${formatRupiah(r.po_total)}</strong></td>
             <td>
-              <div class="step-pills">
-                <span class="step-dot ${r.has_gr ? 'done-gr' : ''}">${r.has_gr ? '✓ GR' : 'GR'}</span>
-                <span class="step-dot ${r.has_pi ? 'done-pi' : ''}">${r.has_pi ? '✓ PI' : 'PI'}</span>
-                <span class="step-dot ${r.has_pp ? 'done-pp' : ''}">${r.has_pp ? '✓ PP' : 'PP'}</span>
-                <span class="step-dot ${r.has_rp ? 'done-rp' : ''}">${r.has_rp ? '✓ RP' : 'RP'}</span>
-              </div>
+              ${
+                isDel
+                  ? '<span class="pill pill-deleted">(DELETED) Tidak ada di ESB</span>'
+                  : `<div class="step-pills">
+                      <span class="step-dot ${r.has_gr ? 'done-gr' : ''}">${r.has_gr ? '✓ GR' : 'GR'}</span>
+                      <span class="step-dot ${r.has_pi ? 'done-pi' : ''}">${r.has_pi ? '✓ PI' : 'PI'}</span>
+                      <span class="step-dot ${r.has_pp ? 'done-pp' : ''}">${r.has_pp ? '✓ PP' : 'PP'}</span>
+                      <span class="step-dot ${r.has_rp ? 'done-rp' : ''}">${r.has_rp ? '✓ RP' : 'RP'}</span>
+                    </div>`
+              }
             </td>
             <td>${grCell}</td>
             <td>${piCell}</td>

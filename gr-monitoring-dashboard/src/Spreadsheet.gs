@@ -452,9 +452,10 @@ function processSyncBatch(payload) {
       workingRows = existingRows.filter(function (_, idx) { return keep[idx]; });
     }
 
-    // Rekonsiliasi hapus di memori (tanpa membaca ulang sheet!) pada batch terakhir
+    // Rekonsiliasi SOFT-DELETE di memori pada batch terakhir:
+    // PO dalam periode yang sudah tidak ada di ESB TIDAK dihapus dari sheet, melainkan ditandai FLOW_STAGE = 'DELETED'
     let deletedCount = 0;
-    let combinedForPrune = null;
+    let combinedForSoftDelete = null;
     if (
       payload.is_final_batch &&
       periodStart &&
@@ -482,7 +483,7 @@ function processSyncBatch(payload) {
       const specificSupplierUpper = supplierFilterRaw.toUpperCase();
 
       const allMemRows = workingRows.concat(rowsToAppend);
-      const keptRows = [];
+      let anySoftDeleted = false;
       for (let i = 0; i < allMemRows.length; i++) {
         const r = allMemRows[i];
         const rPoDate = formatDateYmd(r[1]);
@@ -496,26 +497,29 @@ function processSyncBatch(payload) {
 
         const key = buildPoUniqueKey(r[2], r[0]);
         if (inPeriod && matchesBranch && matchesSupplier && !activeKeySet[key]) {
-          deletedCount++;
-        } else {
-          keptRows.push(r);
+          if (String(r[6] || '').trim().toUpperCase() !== 'DELETED') {
+            r[6] = 'DELETED';
+            r[26] = nowStr;
+            deletedCount++;
+            anySoftDeleted = true;
+          }
         }
       }
 
-      if (deletedCount > 0) {
-        combinedForPrune = keptRows;
+      if (anySoftDeleted) {
+        combinedForSoftDelete = allMemRows;
       }
     }
 
     const oldRowCount = existingRows.length;
-    if (combinedForPrune !== null) {
-      // 1x tulis bersih saat ada baris yang terhapus
-      if (combinedForPrune.length > 0) {
-        poSheet.getRange(2, 1, combinedForPrune.length, numCols).setValues(combinedForPrune);
+    if (combinedForSoftDelete !== null) {
+      // 1x tulis bersih saat ada baris yang ditandai (DELETED)
+      if (combinedForSoftDelete.length > 0) {
+        poSheet.getRange(2, 1, combinedForSoftDelete.length, numCols).setValues(combinedForSoftDelete);
       }
-      if (oldRowCount > combinedForPrune.length) {
+      if (oldRowCount > combinedForSoftDelete.length) {
         poSheet
-          .getRange(2 + combinedForPrune.length, 1, oldRowCount - combinedForPrune.length, numCols)
+          .getRange(2 + combinedForSoftDelete.length, 1, oldRowCount - combinedForSoftDelete.length, numCols)
           .clearContent();
       }
     } else if (hasDuplicateExisting) {

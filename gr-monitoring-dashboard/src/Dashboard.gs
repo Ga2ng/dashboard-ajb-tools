@@ -98,8 +98,11 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
     const rpDate = formatDateYmd(r[21]);
     const hasRp = String(r[19] || '') === 'SUDAH' || Boolean(rpNumber) || Boolean(rpDate);
 
+    const isDeleted = String(r[6] || '').trim().toUpperCase() === 'DELETED';
+
     let flowStage = 'PO';
-    if (hasRp) flowStage = 'RP';
+    if (isDeleted) flowStage = 'DELETED';
+    else if (hasRp) flowStage = 'RP';
     else if (hasPp) flowStage = 'PP';
     else if (hasPi) flowStage = 'PI';
     else if (hasGr) flowStage = 'GR';
@@ -129,6 +132,7 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
       is_pettycash_other: isPettycashOther,
       pr_number: String(r[4] || ''),
       po_total: poTotal,
+      is_deleted: isDeleted,
       flow_stage: flowStage,
       has_gr: hasGr,
       gr_number: grNumber,
@@ -217,6 +221,7 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
 
   for (let i = 0; i < periodFiltered.length; i++) {
     const rec = periodFiltered[i];
+    if (rec.is_deleted) continue;
     if (!outletMap[rec.branch_name]) {
       outletMap[rec.branch_name] = createEmptyOutletStat(rec.branch_name);
       fullOutletList.push(rec.branch_name);
@@ -245,6 +250,7 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
 
   for (let i = 0; i < dateOnlyFiltered.length; i++) {
     const rec = dateOnlyFiltered[i];
+    if (rec.is_deleted) continue;
     if (!outletMap[rec.branch_name]) {
       outletMap[rec.branch_name] = createEmptyOutletStat(rec.branch_name);
       fullOutletList.push(rec.branch_name);
@@ -308,7 +314,8 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
           return it.branch_name === outletFilter;
         });
 
-  let kpiTotalPo = scopedRecords.length;
+  let kpiTotalPo = 0;
+  let kpiDeletedPo = 0;
   let kpiPoNominal = 0;
   let kpiSudahGr = 0;
   let kpiGrNominal = 0;
@@ -321,6 +328,11 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
 
   for (let i = 0; i < scopedRecords.length; i++) {
     const it = scopedRecords[i];
+    if (it.is_deleted) {
+      kpiDeletedPo += 1;
+      continue;
+    }
+    kpiTotalPo += 1;
     kpiPoNominal += it.po_total;
     if (it.has_gr) {
       kpiSudahGr += 1;
@@ -403,6 +415,7 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
     const supMap = {};
     for (let i = 0; i < scopedDateOnly.length; i++) {
       const rec = scopedDateOnly[i];
+      if (rec.is_deleted) continue;
       const sName = rec.supplier_name || '-';
       if (!supMap[sName]) {
         supMap[sName] = {
@@ -456,9 +469,12 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
     });
   }
 
-  // Filter status simpel: PO / GR / PI / PP / RP + Filter Pettycash
+  // Filter status simpel: PO / GR / PI / PP / RP / DELETED + Filter Pettycash
   const tableRecords = scopedRecords.filter(function (it) {
     if (stageFilter === 'ALL') return true;
+    if (stageFilter === 'DELETED') return Boolean(it.is_deleted);
+    if (stageFilter === 'ACTIVE_ONLY') return !it.is_deleted;
+    if (it.is_deleted) return false;
     if (stageFilter === 'PETTYCASH' || stageFilter === 'ONLINE_SHOP') return it.is_online_shop;
     if (stageFilter === 'PETTYCASH_OTHER') return it.is_pettycash_other;
     if (stageFilter === 'REGULAR_ONLY') return !it.is_online_shop && !it.is_pettycash_other;
@@ -525,6 +541,7 @@ function getDashboardData(filters, authToken, bypassAuthInternal) {
     overview: {
       totalAllStored: allRecords.length,
       totalPo: kpiTotalPo,
+      deletedPo: kpiDeletedPo,
       poNominal: kpiPoNominal,
       sudahGr: kpiSudahGr,
       belumGr: kpiTotalPo - kpiSudahGr,
